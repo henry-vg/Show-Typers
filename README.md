@@ -32,9 +32,9 @@ O tempo só começa a contar na primeira tecla. O modo e as opções escolhidos 
 A tela inicial tem três seções, nesta ordem: MODE, OPTIONS e DICTIONARY. Modo e opções são ajustados no lugar; confirmar um dicionário avança para a próxima etapa. A dica no rodapé muda conforme a seleção (`enter select mode`, `enter toggle` ou `enter continue`). Quando os dicionários não cabem na altura do terminal, a lista rola junto com a seleção, e `↑`/`↓` ao lado dela indicam que há itens acima ou abaixo. Depois do dicionário (e do item do grupo, se houver), o próximo menu depende do modo:
 
 - **time**: DURATION, com 15s, 30s, 45s, 60s ou custom (em segundos). A rodada termina quando o tempo acaba.
-- **words**: WORDS, com 15, 35, 50, 100 ou custom (em palavras). O texto tem só essa quantidade de palavras, e a rodada termina ao digitar corretamente a última palavra ou ao encerrá-la com espaço. Durante a rodada, o contador mostra as palavras concluídas (`07/35`).
+- **words**: WORDS, com 10, 25, 50, 100 ou custom (em palavras). O texto tem só essa quantidade de palavras, e a rodada termina ao digitar corretamente a última palavra ou ao encerrá-la com espaço. Durante a rodada, o contador mostra as palavras concluídas (`07/25`).
 
-A tela inicial já vem com Portuguese selecionado (`DEFAULT_SOURCE_NAME` em `__main__.py`, comparado com o nome exibido na lista, sem diferenciar maiúsculas); se nenhum item tiver esse nome, a seleção começa no primeiro. A duração já vem em 30s e a quantidade de palavras em 15 (`DEFAULT_DURATION_SECONDS` e `DEFAULT_WORD_COUNT` em `ui/setup_menu.py`).
+A tela inicial já vem com Portuguese selecionado (`DEFAULT_SOURCE_NAME` em `__main__.py`, comparado com o nome exibido na lista, sem diferenciar maiúsculas); se nenhum item tiver esse nome, a seleção começa no primeiro. A duração já vem em 30s e a quantidade de palavras em 25 (`DEFAULT_DURATION_SECONDS` e `DEFAULT_WORD_COUNT` em `ui/setup_menu.py`).
 
 ## Dicionários
 
@@ -49,7 +49,7 @@ Cada arquivo `.json` em `words/` é um dicionário (UTF-8):
 ```
 
 - `group` (opcional): dicionários com o mesmo `group` aparecem como um único item na tela inicial, com o nome do grupo seguido de `→`. Ao confirmá-lo, uma segunda lista mostra os `label` do grupo; `esc` volta à tela inicial, e `esc` na duração volta a essa lista. No título da rodada aparecem o grupo e o rótulo (`Portuguese · 1k · 30s`).
-- `label`: texto exibido na lista de dicionários (ou na lista do grupo). A lista é ordenada pelo nome exibido (grupo ou, sem grupo, rótulo) e, dentro de um grupo, pelo rótulo. Um rótulo `default` (sem diferenciar maiúsculas e espaços em volta) fica em primeiro no grupo e já vem selecionado ao abri-lo.
+- `label`: texto exibido na lista de dicionários (ou na lista do grupo). A lista é ordenada pelo nome exibido (grupo ou, sem grupo, rótulo) e, dentro de um grupo, pelo rótulo, em ordem natural: números nos nomes são comparados pelo valor (`1k`, `2k`, `10k`, `100k`, e não `1k`, `10k`, `100k`, `2k`). Um rótulo `default` (sem diferenciar maiúsculas e espaços em volta) fica em primeiro no grupo e já vem selecionado ao abri-lo.
 - `words`: lista de palavras. Uma entrada com espaço (ex.: `"nicht nur"`) é digitada como palavras em sequência.
 
 Chaves desconhecidas são ignoradas, então novas configurações por dicionário entram como novas chaves. Um arquivo inválido interrompe a inicialização com uma mensagem indicando o arquivo e o problema.

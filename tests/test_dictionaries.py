@@ -3,12 +3,14 @@ import random
 from itertools import islice
 
 import pytest
+
 from show_typers.config import TextOptions
 from show_typers.dictionaries import (
     Dictionary,
     DictionaryRepository,
     InvalidDictionaryError,
     is_default_label,
+    natural_key,
 )
 
 
@@ -36,6 +38,23 @@ def test_list_all_sorts_by_group_or_label_then_default_then_label(tmp_path):
     labels = [dictionary.label for dictionary in DictionaryRepository(tmp_path).list_all()]
 
     assert labels == ["English", "Default", "1k", "Russian"]
+
+
+def test_list_all_sorts_numbers_in_names_by_value(tmp_path):
+    for label in ("100k", "2k", "Default", "10k", "1k", "20k"):
+        write_json(tmp_path / f"{label}.json", {"group": "Words", "label": label, "words": ["a"]})
+    write_json(tmp_path / "top100.json", {"label": "Top 100", "words": ["a"]})
+    write_json(tmp_path / "top20.json", {"label": "Top 20", "words": ["a"]})
+
+    labels = [dictionary.label for dictionary in DictionaryRepository(tmp_path).list_all()]
+
+    assert labels == ["Top 20", "Top 100", "Default", "1k", "2k", "10k", "20k", "100k"]
+
+
+def test_natural_key_compares_digit_runs_by_value_and_text_ignoring_case():
+    labels = ["b", "10k", "A", "2k", "a2", "a10"]
+
+    assert sorted(labels, key=natural_key) == ["2k", "10k", "A", "a2", "a10", "b"]
 
 
 @pytest.mark.parametrize(

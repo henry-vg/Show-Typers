@@ -1,5 +1,6 @@
 import json
 import random
+import re
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from show_typers.word_generator import build_word_stream
 
 DICTIONARY_PATTERN = "*.json"
 DEFAULT_LABEL = "default"
+DIGIT_RUNS = re.compile(r"(\d+)")
 
 
 class DictionaryError(Exception):
@@ -35,7 +37,8 @@ class DictionaryRepository:
     """Lê os dicionários em JSON de um diretório. Chaves desconhecidas são ignoradas.
 
     Os dicionários são ordenados pelo nome exibido na lista (o grupo ou, sem grupo, o
-    rótulo) e, dentro de um grupo, pelo rótulo, com o rótulo "default" em primeiro.
+    rótulo) e, dentro de um grupo, pelo rótulo, com o rótulo "default" em primeiro. A
+    ordenação é natural: números nos nomes são comparados pelo valor (`2k` antes de `10k`).
     """
 
     def __init__(self, directory: Path) -> None:
@@ -78,11 +81,24 @@ def _parse(path: Path) -> Dictionary:
     )
 
 
-def _sort_key(dictionary: Dictionary) -> tuple[str, bool, str]:
+NaturalKey = tuple[tuple[bool, int, str], ...]
+
+
+def _sort_key(dictionary: Dictionary) -> tuple[NaturalKey, bool, NaturalKey]:
     return (
-        (dictionary.group or dictionary.label).casefold(),
+        natural_key(dictionary.group or dictionary.label),
         not is_default_label(dictionary.label),
-        dictionary.label.casefold(),
+        natural_key(dictionary.label),
+    )
+
+
+def natural_key(text: str) -> NaturalKey:
+    """Chave de ordenação que compara os trechos de dígitos pelo valor e o resto como texto,
+    sem diferenciar maiúsculas. Na mesma posição, um número vem antes de um texto."""
+    return tuple(
+        (False, int(piece), "") if piece.isdigit() else (True, 0, piece)
+        for piece in DIGIT_RUNS.split(text.casefold())
+        if piece
     )
 
 

@@ -63,7 +63,7 @@ def test_choose_config_returns_selected_word_source_limit_and_options(make_termi
     assert config.text_options == TextOptions(capitals=True)
 
 
-@pytest.mark.parametrize(("moves", "count"), [([], 15), ([DOWN], 35), ([UP, UP], 100)])
+@pytest.mark.parametrize(("moves", "count"), [([], 25), ([DOWN], 50), ([UP], 10)])
 def test_choose_config_chooses_word_count_in_words_mode(make_terminal, moves, count):
     terminal = make_terminal(ENTER, *moves, ENTER)
 
@@ -78,7 +78,7 @@ def test_choose_config_uses_mode_chosen_on_home(make_terminal):
 
     config = choose_config(terminal, WORD_SOURCES, TextOptions(), TIME)
 
-    assert config.limit == WordLimit(15)
+    assert config.limit == WordLimit(25)
 
 
 def test_choose_config_starts_at_selected_word_source(make_terminal):
@@ -299,18 +299,18 @@ def test_choose_time_limit_returns_none_on_escape(make_terminal):
 
 @pytest.mark.parametrize(
     ("moves", "count"),
-    [([], 15), ([DOWN], 35), ([DOWN, DOWN], 50), ([DOWN, DOWN, DOWN], 100)],
+    [([UP], 10), ([], 25), ([DOWN], 50), ([DOWN, DOWN], 100)],
 )
-def test_choose_word_limit_returns_preset_starting_at_15_words(make_terminal, moves, count):
+def test_choose_word_limit_returns_preset_starting_at_25_words(make_terminal, moves, count):
     terminal = make_terminal(*moves, ENTER)
 
     assert choose_word_limit(terminal) == WordLimit(count)
 
 
 def test_choose_word_limit_returns_custom_count(make_terminal):
-    terminal = make_terminal(UP, ENTER, "2", "5", ENTER)
+    terminal = make_terminal(UP, UP, ENTER, "7", "7", ENTER)
 
-    assert choose_word_limit(terminal) == WordLimit(25)
+    assert choose_word_limit(terminal) == WordLimit(77)
 
 
 def test_choose_word_limit_draws_title_and_labels(make_terminal):
@@ -318,5 +318,5 @@ def test_choose_word_limit_draws_title_and_labels(make_terminal):
 
     choose_word_limit(terminal)
 
-    for expected in ("WORDS", "> 15 words", "  35 words", "  custom"):
+    for expected in ("WORDS", "  10 words", "> 25 words", "  custom"):
         assert expected in terminal.text
