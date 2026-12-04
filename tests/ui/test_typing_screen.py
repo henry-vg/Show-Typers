@@ -111,13 +111,24 @@ def test_run_typing_screen_draws_header_words_and_cursor(make_terminal, make_ses
 
     palette = terminal.palette
     assert "english · 15s" in terminal.text
-    assert "15s     0.0 wpm     0.0 raw    50.0% accuracy" in terminal.text
+    stats_row = next(y for y, _, text, _ in terminal.writes if text == "15s")
+    stats = [(x, text, attr) for y, x, text, attr in terminal.writes if y == stats_row]
+    assert [(text, attr) for _, text, attr in stats] == [
+        ("15s", palette.accent),
+        ("  0.0", palette.accent),
+        (" wpm", palette.muted),
+        ("  0.0", palette.accent),
+        (" raw", palette.muted),
+        (" 50.0%", palette.accent),
+        (" accuracy", palette.muted),
+    ]
+    assert [x - stats[0][0] for x, _, _ in stats] == [0, 6, 11, 18, 23, 30, 36]
     styled = [(text, attr) for _, _, text, attr in terminal.writes if len(text) == 1]
     assert styled[:4] == [
         ("o", palette.correct),
         ("n", palette.incorrect),
-        ("e", palette.muted),
-        ("t", palette.muted),
+        ("e", palette.text),
+        ("t", palette.text),
     ]
     first_char_x = next(x for _, x, text, _ in terminal.writes if text == "o")
     assert terminal.cursor[1] == first_char_x + 2

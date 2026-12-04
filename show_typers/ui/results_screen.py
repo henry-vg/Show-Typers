@@ -1,10 +1,11 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import Enum, auto
 
 from show_typers.config import SessionConfig
-from show_typers.consistency import Consistency
 from show_typers.limits import LimitMode
-from show_typers.stats import CharacterCounts, SessionStats
+from show_typers.round_result import RoundResult
+from show_typers.stats import CharacterCounts
 from show_typers.timeline import TimelinePoint
 from show_typers.ui.chart import ChartStyle, render_wpm_chart
 from show_typers.ui.keys import ENTER_KEYS, ESCAPE, LEFT_KEYS, RIGHT_KEYS, TAB
@@ -20,7 +21,10 @@ HORIZONTAL_MARGIN = 4
 VERTICAL_MARGIN = 1
 STATS_COLUMN_GAP = 4
 TITLE_BLOCK_ROWS = 2
-STATS_LINE_ROWS = 3
+STAT_ROWS = 2
+PREVIOUS_STAT_ROWS = 1
+STATS_GAP_ROWS = 1
+PREVIOUS_PREFIX = "vs "
 CHART_GAP_ROWS = 1
 ACTIONS_BLOCK_ROWS = 3
 
@@ -35,16 +39,29 @@ class ResultsAction(Enum):
 ACTIONS = tuple(ResultsAction)
 
 
+@dataclass(frozen=True)
+class _StatColumn:
+    label: str
+    value: str
+    previous: str | None
+
+    @property
+    def width(self) -> int:
+        return max(len(self.label), len(self.value), len(self.previous or ""))
+
+
 def show_results(
     terminal: Terminal,
-    stats: SessionStats,
-    consistency: Consistency,
+    result: RoundResult,
+    previous: RoundResult | None,
     timeline: Sequence[TimelinePoint],
     config: SessionConfig,
 ) -> ResultsAction:
+    """Tela final. Com `previous`, cada métrica mostra embaixo o valor da rodada anterior,
+    para comparação."""
     selection = Selection(len(ACTIONS))
     while True:
-        _draw(terminal, stats, consistency, timeline, config, selection.index)
+        _draw(terminal, result, previous, timeline, config, selection.index)
         key = terminal.read_key()
         if key in ENTER_KEYS:
             return ACTIONS[selection.index]
@@ -60,21 +77,20 @@ def show_results(
 
 def _draw(
     terminal: Terminal,
-    stats: SessionStats,
-    consistency: Consistency,
+    result: RoundResult,
+    previous: RoundResult | None,
     timeline: Sequence[TimelinePoint],
     config: SessionConfig,
     selected: int,
 ) -> None:
     height, width = terminal.size
     palette = terminal.palette
-    columns = _stat_columns(stats, consistency, config.limit.mode)
+    columns = _stat_columns(result, previous, config.limit.mode)
     stat_lines = wrap_lines(
-        [_column_width(column) for column in columns],
-        width - HORIZONTAL_MARGIN,
-        gap=STATS_COLUMN_GAP,
+        [column.width for column in columns], width - HORIZONTAL_MARGIN, gap=STATS_COLUMN_GAP
     )
-    stats_rows = STATS_LINE_ROWS * len(stat_lines)
+    line_rows = STAT_ROWS + (PREVIOUS_STAT_ROWS if previous else 0) + STATS_GAP_ROWS
+    stats_rows = line_rows * len(stat_lines)
     fixed_rows = TITLE_BLOCK_ROWS + stats_rows + ACTIONS_BLOCK_ROWS
     chart_width = min(MAX_CHART_WIDTH, width - HORIZONTAL_MARGIN)
     chart_height = min(MAX_CHART_HEIGHT, height - 2 * VERTICAL_MARGIN - fixed_rows - CHART_GAP_ROWS)
@@ -93,7 +109,7 @@ def _draw(
     terminal.write_centered(top, config.title, palette.muted)
     for line_number, line in enumerate(stat_lines):
         _draw_stat_line(
-            terminal, [columns[index] for index in line], stats_top + line_number * STATS_LINE_ROWS
+            terminal, [columns[index] for index in line], stats_top + line_number * line_rows
         )
     chart_left = (width - chart_width) // 2
     styles = _chart_styles(palette)
@@ -108,11 +124,23 @@ def _draw(
 
 
 def _stat_columns(
-    stats: SessionStats, consistency: Consistency, mode: LimitMode
-) -> list[tuple[str, str]]:
-    """Métricas exibidas. O tempo gasto só aparece no modo por palavras, porque no modo por
-    tempo a duração já está no título."""
-    columns = [
+    result: RoundResult, previous: RoundResult | None, mode: LimitMode
+) -> list[_StatColumn]:
+    values = _stat_values(result, mode)
+    if previous is None:
+        return [_StatColumn(label, value, None) for label, value in values]
+    previous_values = [value for _, value in _stat_values(previous, mode)]
+    return [
+        _StatColumn(label, value, f"{PREVIOUS_PREFIX}{previous_value}")
+        for (label, value), previous_value in zip(values, previous_values, strict=True)
+    ]
+
+
+def _stat_values(result: RoundResult, mode: LimitMode) -> list[tuple[str, str]]:
+    """Rótulo e valor de cada métrica. O tempo gasto só aparece no modo por palavras, porque
+    no modo por tempo a duração já está no título."""
+    stats, consistency = result.stats, result.consistency
+    values = [
         ("words per minute", f"{stats.wpm:.1f}"),
         ("raw", f"{stats.raw_wpm:.1f}"),
         ("accuracy", f"{stats.accuracy:.1f}%"),
@@ -120,25 +148,22 @@ def _stat_columns(
         ("correct/incorrect/extra/missed", _format_characters(stats.characters)),
     ]
     if mode is LimitMode.WORDS:
-        columns.append(("time", f"{stats.elapsed_seconds:.1f}s"))
-    return columns
+        values.append(("time", f"{stats.elapsed_seconds:.1f}s"))
+    return values
 
 
-def _column_width(column: tuple[str, str]) -> int:
-    label, value = column
-    return max(len(label), len(value))
-
-
-def _draw_stat_line(terminal: Terminal, columns: Sequence[tuple[str, str]], y: int) -> None:
-    """Desenha métricas lado a lado: o rótulo de cada uma sobre o seu valor, centralizados
-    na coluna."""
-    widths = [_column_width(column) for column in columns]
-    total_width = sum(widths) + STATS_COLUMN_GAP * (len(columns) - 1)
+def _draw_stat_line(terminal: Terminal, columns: Sequence[_StatColumn], y: int) -> None:
+    """Desenha métricas lado a lado: o rótulo de cada uma sobre o seu valor e, se houver, o
+    valor da rodada anterior embaixo, centralizados na coluna."""
+    palette = terminal.palette
+    total_width = sum(column.width for column in columns) + STATS_COLUMN_GAP * (len(columns) - 1)
     x = max(0, (terminal.size[1] - total_width) // 2)
-    for (label, value), column_width in zip(columns, widths, strict=True):
-        terminal.write(y, x, label.center(column_width), terminal.palette.muted)
-        terminal.write(y + 1, x, value.center(column_width), terminal.palette.accent)
-        x += column_width + STATS_COLUMN_GAP
+    for column in columns:
+        terminal.write(y, x, column.label.center(column.width), palette.muted)
+        terminal.write(y + 1, x, column.value.center(column.width), palette.accent)
+        if column.previous is not None:
+            terminal.write(y + 2, x, column.previous.center(column.width), palette.muted)
+        x += column.width + STATS_COLUMN_GAP
 
 
 def _format_characters(characters: CharacterCounts) -> str:

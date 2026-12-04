@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 from itertools import chain
 
 from show_typers.config import SessionConfig, TextOptions, WordSource
@@ -7,6 +8,7 @@ from show_typers.ghost import GhostReplay
 from show_typers.keystroke_log import KeystrokeLog
 from show_typers.keystrokes import KeystrokeEvent
 from show_typers.limits import LimitMode
+from show_typers.round_result import RoundResult
 from show_typers.session import TypingSession
 from show_typers.stats import compute_stats
 from show_typers.timeline import build_timeline
@@ -16,6 +18,15 @@ from show_typers.ui.terminal import Terminal
 from show_typers.ui.typing_screen import TypingOutcome, run_typing_screen
 
 REPEAT_TITLE_SUFFIX = " · vs previous round"
+
+
+@dataclass(frozen=True)
+class PreviousRound:
+    """Rodada concluída contra a qual a próxima é repetida: as teclas, reproduzidas como
+    fantasma, e o resultado, exibido para comparação."""
+
+    events: tuple[KeystrokeEvent, ...]
+    result: RoundResult
 
 
 def run_app(
@@ -40,10 +51,10 @@ def play(terminal: Terminal, config: SessionConfig, keystroke_log: KeystrokeLog)
 
     As teclas de cada rodada são registradas em `keystroke_log`. Reiniciar durante a rodada
     recomeça com as mesmas palavras e o mesmo fantasma; repetir uma rodada concluída usa as
-    mesmas palavras e a reproduz como fantasma.
+    mesmas palavras, a reproduz como fantasma e compara os resultados das duas.
     """
     repeated_words: tuple[str, ...] | None = None
-    ghost_events: tuple[KeystrokeEvent, ...] | None = None
+    previous: PreviousRound | None = None
     while True:
         keystroke_log.clear()
         words = config.word_source.word_stream(config.text_options)
@@ -52,9 +63,9 @@ def play(terminal: Terminal, config: SessionConfig, keystroke_log: KeystrokeLog)
         words = config.limit.restrict_words(words)
         title = config.title
         ghost = None
-        if ghost_events is not None:
+        if previous is not None:
             title += REPEAT_TITLE_SUFFIX
-            ghost = GhostReplay(ghost_events)
+            ghost = GhostReplay(previous.events)
         session = TypingSession(words, on_keystroke=keystroke_log.append)
 
         outcome = run_typing_screen(terminal, session, config.limit, title, ghost)
@@ -64,17 +75,18 @@ def play(terminal: Terminal, config: SessionConfig, keystroke_log: KeystrokeLog)
             repeated_words = tuple(session.words)
             continue
         if outcome is TypingOutcome.NEW:
-            repeated_words = ghost_events = None
+            repeated_words = previous = None
             continue
 
         events = keystroke_log.read()
         timeline = build_timeline(events, session.elapsed_seconds)
-        consistency = compute_consistency(events, timeline)
-        action = show_results(terminal, compute_stats(session), consistency, timeline, config)
+        result = RoundResult(compute_stats(session), compute_consistency(events, timeline))
+        previous_result = previous.result if previous is not None else None
+        action = show_results(terminal, result, previous_result, timeline, config)
         if action is ResultsAction.REPEAT:
             repeated_words = tuple(session.words)
-            ghost_events = tuple(events)
+            previous = PreviousRound(tuple(events), result)
         elif action is ResultsAction.NEXT:
-            repeated_words = ghost_events = None
+            repeated_words = previous = None
         else:
             return action

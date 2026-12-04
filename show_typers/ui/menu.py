@@ -105,7 +105,7 @@ def draw_horizontal_options(
 def _render_option(terminal: Terminal, label: str, is_selected: bool) -> tuple[str, int]:
     if is_selected:
         return f"{SELECTED_MARKER}{label}", terminal.palette.accent
-    return f"{UNSELECTED_MARKER}{label}", 0
+    return f"{UNSELECTED_MARKER}{label}", terminal.palette.text
 
 
 def _draw_options(terminal: Terminal, title: str, options: Sequence[str], selected: int) -> None:
@@ -132,7 +132,7 @@ def _draw_prompt(terminal: Terminal, title: str, digits: str) -> None:
 
     terminal.clear()
     prompt_top = draw_app_title(terminal, top) + 1
-    terminal.write(prompt_top, left, prompt)
+    terminal.write(prompt_top, left, prompt, palette.muted)
     terminal.write(prompt_top, left + len(prompt), digits, palette.accent)
     terminal.write_centered(prompt_top + 2, PROMPT_HINT, palette.muted)
     terminal.refresh(cursor=(prompt_top, left + len(prompt) + len(digits)))

@@ -2,6 +2,7 @@ import random
 from itertools import islice
 
 import pytest
+
 from show_typers.config import TextOptions
 from show_typers.random_characters import (
     ACCENTED,
@@ -10,13 +11,20 @@ from show_typers.random_characters import (
     MAX_LENGTH,
     MIN_LENGTH,
     PUNCTUATION,
+    SYMBOLS,
     UPPERCASE,
     RandomCharacters,
     character_groups,
 )
+from show_typers.vocabulary import is_number, is_punctuation, is_symbol
 
 SAMPLE_SIZE = 2000
-NOTHING = TextOptions(punctuation=False, numbers=False, capitals=False, diacritics=False)
+NOTHING = TextOptions(
+    punctuation=False, numbers=False, symbols=False, capitals=False, diacritics=False
+)
+EVERYTHING = TextOptions(
+    punctuation=True, numbers=True, symbols=True, capitals=True, diacritics=True
+)
 
 
 def sample(options, seed=1):
@@ -38,6 +46,7 @@ def test_character_groups_always_include_lowercase():
         ("diacritics", ACCENTED),
         ("numbers", DIGITS),
         ("punctuation", PUNCTUATION),
+        ("symbols", SYMBOLS),
     ],
 )
 def test_character_groups_add_pool_for_each_enabled_option(option, pool):
@@ -66,22 +75,24 @@ def test_word_stream_uses_only_lowercase_when_every_option_is_off():
     assert set("".join(sample(NOTHING))) <= set(LOWERCASE)
 
 
+def test_pools_match_the_character_classes_removed_from_dictionaries():
+    assert all(is_punctuation(char) for char in PUNCTUATION)
+    assert all(is_number(char) for char in DIGITS)
+    assert all(is_symbol(char) for char in SYMBOLS)
+
+
 def test_word_stream_uses_every_enabled_group():
-    options = TextOptions(punctuation=True, numbers=True, capitals=True, diacritics=True)
+    characters = set("".join(sample(EVERYTHING)))
 
-    characters = set("".join(sample(options)))
-
-    for pool in (LOWERCASE, UPPERCASE, ACCENTED, DIGITS, PUNCTUATION):
+    for pool in (LOWERCASE, UPPERCASE, ACCENTED, DIGITS, PUNCTUATION, SYMBOLS):
         assert characters & set(pool)
     assert characters <= set(
-        LOWERCASE + UPPERCASE + ACCENTED + ACCENTED.upper() + DIGITS + PUNCTUATION
+        LOWERCASE + UPPERCASE + ACCENTED + ACCENTED.upper() + DIGITS + PUNCTUATION + SYMBOLS
     )
 
 
 def test_word_stream_favors_lowercase_letters():
-    options = TextOptions(punctuation=True, numbers=True, capitals=True, diacritics=True)
-
-    characters = "".join(sample(options))
+    characters = "".join(sample(EVERYTHING))
 
     lowercase_share = sum(char in LOWERCASE for char in characters) / len(characters)
     assert lowercase_share > 0.4

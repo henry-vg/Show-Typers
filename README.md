@@ -1,6 +1,6 @@
 # show-typers
 
-Teste de digitação no terminal, no estilo do monkeytype. Você escolhe o modo (por tempo ou por quantidade de palavras), um dicionário, as opções de texto (pontuação, maiúsculas, diacríticos) e a duração ou a quantidade de palavras; as palavras aparecem esmaecidas e ganham cor conforme você digita (verde para certo, vermelho para errado). WPM, raw e precisão são atualizados ao vivo; no final aparecem o resultado e um gráfico de WPM, raw e burst ao longo do tempo, com os erros de cada segundo marcados em vermelho.
+Teste de digitação no terminal, no estilo do monkeytype. Você escolhe o modo (por tempo ou por quantidade de palavras), um dicionário, as opções de texto (pontuação, números, símbolos, maiúsculas, diacríticos) e a duração ou a quantidade de palavras; as palavras aparecem na cor normal do terminal e ganham cor conforme você digita (verde para certo, vermelho para errado, vermelho sublinhado para o que foi pulado). WPM, raw e precisão são atualizados ao vivo; no final aparecem o resultado e um gráfico de WPM, raw e burst ao longo do tempo, com os erros de cada segundo marcados em vermelho.
 
 Usa apenas a biblioteca padrão (`curses`), então roda em Linux, macOS e WSL. No Windows nativo é preciso instalar `windows-curses`.
 
@@ -60,12 +60,13 @@ Além dos arquivos, a lista termina com **Random**, que gera sequências de 2 a 
 
 | Opção        | Ligada, em um dicionário                                     | Desligada                    | Ligada, no Random            |
 |--------------|--------------------------------------------------------------|------------------------------|------------------------------|
-| Punctuation  | agrupa as palavras em frases de 3 a 12 palavras, terminadas em `.`, `?` ou `!`, com `,`, `;`, `:`, aspas e parênteses ocasionais | palavras soltas | sorteia também `.,;:!?'"()-` |
-| Numbers      | intercala números de 1 a 4 dígitos entre as palavras (~12% das vezes); com pontuação, eles também são pontuados | sem números | sorteia também dígitos |
+| Punctuation  | agrupa as palavras em frases de 3 a 12 palavras, terminadas em `.`, `?` ou `!`, com `,`, `;`, `:`, aspas e parênteses ocasionais | palavras soltas; a pontuação do dicionário vira espaço (`guarda-chuva` → `guarda chuva`) | sorteia também `.,;:!?'"()-` |
+| Numbers      | intercala números de 1 a 4 dígitos entre as palavras (~12% das vezes); com pontuação, eles também são pontuados | sem números; os do dicionário viram espaço (`mp3player` → `mp player`) | sorteia também dígitos |
+| Symbols      | mantém os símbolos do dicionário (`R$`, `a+b`)              | os símbolos do dicionário viram espaço (`a+b` → `a b`) | sorteia também `@#$%&*+=<>/\|^~_` |
 | Capitals     | mantém as palavras como estão no dicionário; com pontuação, maiúscula no início de cada frase e, aleatoriamente, após `;` e `:` | tudo em minúsculas | sorteia também maiúsculas |
 | Diacritics   | mantém acentos e cedilha                                     | remove os diacríticos (`ação` → `acao`) | sorteia também letras acentuadas |
 
-No Random, as letras minúsculas estão sempre no sorteio e têm peso maior que os demais grupos. As proporções ficam como constantes no topo de `punctuation.py`, `numerals.py` e `random_characters.py`.
+Desligar uma opção remove do vocabulário do dicionário o que ela controla; pontuação, números e símbolos viram espaço, separando as partes em palavras, e entradas que ficam vazias (como `123` sem números) saem do sorteio. Símbolo é a categoria Unicode de símbolos (`$+<=>^|~`, `°`, `€`…) mais `@#%&*/\_`; pontuação é o resto da categoria Unicode de pontuação (`is_symbol` e `is_punctuation` em `vocabulary.py`). No Random, as letras minúsculas estão sempre no sorteio e têm peso maior que os demais grupos. As proporções ficam como constantes no topo de `punctuation.py`, `numerals.py` e `random_characters.py`.
 
 ## Métricas
 
@@ -84,7 +85,9 @@ Na tela final, `repeat` refaz a rodada com as mesmas palavras e reproduz a rodad
 
 Os caracteres que o fantasma já digitou e você ainda não aparecem em ciano (sublinhados onde ele errou), e a posição dele é um bloco ciano. Ao repetir de novo, o fantasma passa a ser a última rodada.
 
-O fantasma é reconstruído pelos eventos do arquivo temporário (ver abaixo): `GhostReplay` aplica cada tecla com tempo menor ou igual ao instante atual, com as mesmas regras da sessão, inclusive backspace voltando para a palavra anterior. As palavras e os eventos da rodada repetida ficam em memória, em `app.play`.
+Ao fim de uma rodada repetida, a tela final mostra embaixo de cada métrica, esmaecido, o valor da rodada anterior (`vs 68.1`). Nas outras rodadas essa linha não aparece.
+
+O fantasma é reconstruído pelos eventos do arquivo temporário (ver abaixo): `GhostReplay` aplica cada tecla com tempo menor ou igual ao instante atual, com as mesmas regras da sessão, inclusive backspace voltando para a palavra anterior. As palavras, os eventos e o resultado (`RoundResult`) da rodada repetida ficam em memória, em `app.play` (`PreviousRound`).
 
 ### Gráfico
 
@@ -105,7 +108,7 @@ show_typers/
 ├── config.py          # TextOptions (toggles), WordSource (contrato de dicionário) e SessionConfig
 ├── source_groups.py   # group_sources: agrupa as fontes pelo group para a lista de dicionários
 ├── dictionaries.py    # DictionaryRepository: lê e valida words/*.json
-├── vocabulary.py      # aplica maiúsculas/diacríticos ao vocabulário
+├── vocabulary.py      # remove do vocabulário o que as opções desligadas excluem
 ├── punctuation.py     # transforma a sequência de palavras em frases pontuadas
 ├── numerals.py        # intercala números aleatórios entre as palavras
 ├── random_characters.py # RandomCharacters: o dicionário Random
@@ -118,6 +121,7 @@ show_typers/
 ├── timeline.py        # build_timeline: eventos → uma amostra (WPM, raw, burst, erros) por segundo
 ├── consistency.py     # compute_consistency: constância do burst e do intervalo entre teclas
 ├── ghost.py           # GhostReplay: reprodução de uma rodada gravada
+├── round_result.py    # RoundResult: métricas de uma rodada concluída (stats + consistency)
 ├── stats.py           # compute_stats: WPM, raw, precisão e contagem de caracteres (via compare_word)
 ├── limits.py          # LimitMode, SessionLimit (protocolo), TimeLimit e WordLimit
 └── ui/
@@ -136,6 +140,8 @@ show_typers/
 Direção das dependências: `ui` e `app` dependem do domínio; o domínio não conhece a UI nem o curses. As telas dependem do protocolo `Terminal`; `__main__.py` injeta o `CursesTerminal`, e os testes usam um terminal falso (`tests/conftest.py`).
 
 Cada dicionário é um `WordSource`: um `label`, um `group` opcional e um `word_stream(options)` que gera as palavras do teste. `group_sources` monta os itens da tela inicial a partir deles. `Dictionary` (os arquivos JSON) monta o iterador em `build_word_stream`: vocabulário preparado (`vocabulary.py`) → sorteio (`random_words`) → separação de entradas com espaço → números (`numerals.py`) → pontuação (`punctuation.py`), conforme as opções. `RandomCharacters` sorteia caracteres dos grupos habilitados pelas opções. A `TypingSession` só consome o iterador, sem saber de onde ele vem.
+
+As telas usam os papéis de cor de `Palette` (`ui/terminal.py`), nunca cores diretas: `text` para o conteúdo (palavras a digitar, opções do menu), `muted` para títulos, rótulos, unidades e dicas, `accent` para números, seleção e a linha de WPM, `correct`/`incorrect`/`missed` para o retorno da digitação, `secondary` para o raw no gráfico e `ghost*` para o fantasma.
 
 ### Estendendo
 

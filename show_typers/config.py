@@ -12,6 +12,7 @@ class TextOptions:
 
     punctuation: bool = False
     numbers: bool = False
+    symbols: bool = False
     capitals: bool = False
     diacritics: bool = True
 

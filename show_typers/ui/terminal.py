@@ -8,6 +8,11 @@ BLOCKING = -1
 
 @dataclass(frozen=True)
 class Palette:
+    """Atributos de cada papel visual: `text` para o conteúdo, `muted` para títulos, rótulos
+    e dicas, `accent` para números e seleção, `correct`/`incorrect`/`missed` para o resultado
+    da digitação e `secondary`/`ghost*` para o que vem de outra fonte (raw, fantasma)."""
+
+    text: int
     correct: int
     incorrect: int
     missed: int

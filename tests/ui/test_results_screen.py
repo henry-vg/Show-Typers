@@ -6,6 +6,7 @@ from show_typers.config import SessionConfig, TextOptions
 from show_typers.consistency import Consistency
 from show_typers.dictionaries import Dictionary
 from show_typers.limits import TimeLimit, WordLimit
+from show_typers.round_result import RoundResult
 from show_typers.stats import CharacterCounts, SessionStats
 from show_typers.timeline import TimelinePoint
 from show_typers.ui.chart import ERROR_MARKER
@@ -19,6 +20,17 @@ STATS = SessionStats(
     elapsed_seconds=23.44,
 )
 CONSISTENCY = Consistency(burst=78.4234, key=65.0791)
+RESULT = RoundResult(STATS, CONSISTENCY)
+PREVIOUS = RoundResult(
+    SessionStats(
+        wpm=68.12,
+        raw_wpm=75.5,
+        accuracy=94.04,
+        characters=CharacterCounts(correct=140, incorrect=8, extra=0, missed=4),
+        elapsed_seconds=25.01,
+    ),
+    Consistency(burst=70.04, key=60.0),
+)
 CONFIG = SessionConfig(
     word_source=Dictionary("English", ("a",)), limit=TimeLimit(30), text_options=TextOptions()
 )
@@ -32,8 +44,8 @@ RIGHT = curses.KEY_RIGHT
 ENTER = "\n"
 
 
-def show(terminal, timeline=TIMELINE, config=CONFIG):
-    return show_results(terminal, STATS, CONSISTENCY, timeline, config)
+def show(terminal, timeline=TIMELINE, config=CONFIG, previous=None):
+    return show_results(terminal, RESULT, previous, timeline, config)
 
 
 @pytest.mark.parametrize(
@@ -131,6 +143,55 @@ def test_show_results_wraps_stats_that_do_not_fit_the_width(make_terminal):
     assert second_y == first_y + 3
     _, width = terminal.size
     assert all(x + len(text) <= width for x, text in first_labels + second_labels)
+
+
+def test_show_results_draws_previous_values_below_current_ones(make_terminal):
+    terminal = make_terminal(ENTER)
+    terminal.size = (40, 140)
+
+    show(terminal, previous=PREVIOUS)
+
+    [(labels_y, labels, values)] = stat_rows(terminal)
+    previous_row = [(x, text, attr) for y, x, text, attr in terminal.writes if y == labels_y + 2]
+    assert [text.strip() for _, text, _ in previous_row] == [
+        "vs 68.1",
+        "vs 75.5",
+        "vs 94.0%",
+        "vs 70.0% (key 60.0%)",
+        "vs 140/8/0/4",
+    ]
+    assert {attr for _, _, attr in previous_row} == {terminal.palette.muted}
+    assert [x for x, _ in values] == [x for x, _, _ in previous_row]
+
+
+def test_show_results_draws_previous_time_in_words_mode(make_terminal):
+    terminal = make_terminal(ENTER)
+    config = SessionConfig(
+        word_source=Dictionary("English", ("a",)), limit=WordLimit(35), text_options=TextOptions()
+    )
+
+    show(terminal, config=config, previous=PREVIOUS)
+
+    assert "vs 25.0s" in [text.strip() for _, _, text, _ in terminal.writes]
+
+
+def test_show_results_omits_previous_values_without_previous_round(make_terminal):
+    terminal = make_terminal(ENTER)
+
+    show(terminal)
+
+    assert "vs " not in terminal.text
+
+
+def test_show_results_keeps_previous_values_when_stats_wrap(make_terminal):
+    terminal = make_terminal(ENTER)
+
+    show(terminal, previous=PREVIOUS)
+
+    (first_y, _, _), (second_y, _, _) = stat_rows(terminal)
+    assert second_y == first_y + 4
+    assert "vs 140/8/0/4" in [text.strip() for _, _, text, _ in terminal.writes]
+    assert max(y for y, _, _, _ in terminal.writes) < terminal.size[0]
 
 
 def test_show_results_shows_elapsed_time_in_words_mode(make_terminal):

@@ -17,6 +17,7 @@ TICK_MS = 50
 WPM_FIELD = "5.1f"
 ACCURACY_FIELD = "5.1f"
 HINT = "tab restart · shift+tab new · esc menu"
+STATS_GAP = "   "
 
 
 class TypingOutcome(Enum):
@@ -80,18 +81,32 @@ def _draw(
     left = (width - text_width) // 2
     top = max(3, (height - VISIBLE_LINES) // 2)
     stats = compute_stats(session)
-    live_stats = (
-        f"{limit.describe_progress(session)}   "
-        f"{stats.wpm:{WPM_FIELD}} wpm   {stats.raw_wpm:{WPM_FIELD}} raw   "
-        f"{stats.accuracy:{ACCURACY_FIELD}}% accuracy"
-    )
+    live_stats = [
+        (limit.describe_progress(session), ""),
+        (f"{stats.wpm:{WPM_FIELD}}", " wpm"),
+        (f"{stats.raw_wpm:{WPM_FIELD}}", " raw"),
+        (f"{stats.accuracy:{ACCURACY_FIELD}}%", " accuracy"),
+    ]
 
     terminal.clear()
     terminal.write(top - 3, left, title, palette.muted)
-    terminal.write(top - 2, left, live_stats, palette.accent)
+    _draw_live_stats(terminal, top - 2, left, live_stats)
     cursor = _draw_words(terminal, session, ghost, top, left, text_width)
     terminal.write(top + VISIBLE_LINES + 1, left, HINT, palette.muted)
     terminal.refresh(cursor)
+
+
+def _draw_live_stats(terminal: Terminal, y: int, x: int, stats: Sequence[tuple[str, str]]) -> None:
+    """Escreve cada métrica, um par (valor, unidade), com o valor em destaque e a unidade
+    esmaecida, separadas por STATS_GAP."""
+    palette = terminal.palette
+    for value, unit in stats:
+        terminal.write(y, x, value, palette.accent)
+        x += len(value)
+        if unit:
+            terminal.write(y, x, unit, palette.muted)
+            x += len(unit)
+        x += len(STATS_GAP)
 
 
 def _draw_words(
@@ -138,7 +153,7 @@ def _draw_words(
 
 def _char_styles(palette: Palette) -> dict[CharState | GhostState, int]:
     return {
-        CharState.PENDING: palette.muted,
+        CharState.PENDING: palette.text,
         CharState.CORRECT: palette.correct,
         CharState.INCORRECT: palette.incorrect,
         CharState.EXTRA: palette.incorrect,

@@ -17,6 +17,7 @@ class FakeClock:
 
 class FakeTerminal:
     palette = Palette(
+        text=10,
         correct=1,
         incorrect=2,
         missed=3,

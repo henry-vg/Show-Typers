@@ -166,8 +166,9 @@ def test_choose_home_selects_mode(make_terminal, target, key, initial):
     [
         (0, SPACE, TextOptions(punctuation=True)),
         (1, ENTER, TextOptions(numbers=True)),
-        (2, ENTER, TextOptions(capitals=True)),
-        (3, SPACE, TextOptions(diacritics=False)),
+        (2, SPACE, TextOptions(symbols=True)),
+        (3, ENTER, TextOptions(capitals=True)),
+        (4, SPACE, TextOptions(diacritics=False)),
     ],
 )
 def test_choose_home_toggles_each_option(make_terminal, row, toggle_key, expected):
@@ -209,6 +210,7 @@ def test_choose_home_draws_sections_and_states(make_terminal):
         "  Português",
         "[x] Punctuation",
         "[ ] Numbers",
+        "[ ] Symbols",
         "[ ] Capitals",
         "[x] Diacritics",
     ):

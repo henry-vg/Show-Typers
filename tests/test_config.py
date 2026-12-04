@@ -5,7 +5,7 @@ from show_typers.limits import TimeLimit
 
 def test_text_options_defaults_keep_dictionary_text_without_extras():
     assert TextOptions() == TextOptions(
-        punctuation=False, numbers=False, capitals=False, diacritics=True
+        punctuation=False, numbers=False, symbols=False, capitals=False, diacritics=True
     )
 
 

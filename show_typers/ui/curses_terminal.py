@@ -47,6 +47,7 @@ class CursesTerminal:
 def _init_palette() -> Palette:
     if not curses.has_colors():
         return Palette(
+            text=curses.A_NORMAL,
             correct=curses.A_BOLD,
             incorrect=curses.A_REVERSE,
             missed=curses.A_UNDERLINE,
@@ -68,9 +69,10 @@ def _init_palette() -> Palette:
     curses.init_pair(3, curses.COLOR_YELLOW, background)
     curses.init_pair(4, curses.COLOR_CYAN, background)
     return Palette(
+        text=curses.A_NORMAL,
         correct=curses.color_pair(1),
         incorrect=curses.color_pair(2),
-        missed=curses.A_DIM | curses.A_UNDERLINE,
+        missed=curses.color_pair(2) | curses.A_UNDERLINE,
         accent=curses.color_pair(3),
         secondary=curses.color_pair(4),
         muted=curses.A_DIM,

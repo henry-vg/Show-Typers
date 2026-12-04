@@ -14,12 +14,14 @@ UPPERCASE = string.ascii_uppercase
 ACCENTED = "áàâãéêíóôõúüç"
 DIGITS = string.digits
 PUNCTUATION = ".,;:!?'\"()-"
+SYMBOLS = "@#$%&*+=<>/\\|^~_"
 
 LOWERCASE_WEIGHT = 6
 UPPERCASE_WEIGHT = 2
 ACCENTED_WEIGHT = 1
 DIGITS_WEIGHT = 1
 PUNCTUATION_WEIGHT = 1
+SYMBOLS_WEIGHT = 1
 
 
 @dataclass(frozen=True)
@@ -53,4 +55,6 @@ def character_groups(options: TextOptions) -> list[tuple[str, int]]:
         groups.append((DIGITS, DIGITS_WEIGHT))
     if options.punctuation:
         groups.append((PUNCTUATION, PUNCTUATION_WEIGHT))
+    if options.symbols:
+        groups.append((SYMBOLS, SYMBOLS_WEIGHT))
     return groups

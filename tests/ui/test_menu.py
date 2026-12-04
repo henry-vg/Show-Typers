@@ -78,6 +78,17 @@ def test_prompt_positive_int_rejects_empty_and_zero(make_terminal):
     assert prompt_positive_int(terminal, "seconds", max_digits=4) == 7
 
 
+def test_prompt_positive_int_draws_label_muted_and_digits_highlighted(make_terminal):
+    terminal = make_terminal("4", "\x1b")
+
+    prompt_positive_int(terminal, "seconds", max_digits=4)
+
+    palette = terminal.palette
+    styled = [(text, attr) for _, _, text, attr in terminal.writes]
+    assert ("seconds: ", palette.muted) in styled
+    assert ("4", palette.accent) in styled
+
+
 def test_prompt_positive_int_returns_none_on_escape(make_terminal):
     terminal = make_terminal("4", "\x1b")
 
@@ -104,7 +115,7 @@ def test_draw_vertical_options_highlights_only_selected(make_terminal):
     draw_vertical_options(terminal, 5, 10, ["a", "b"], selected=1)
 
     palette = terminal.palette
-    assert terminal.writes == [(5, 10, "  a", 0), (6, 10, "> b", palette.accent)]
+    assert terminal.writes == [(5, 10, "  a", palette.text), (6, 10, "> b", palette.accent)]
 
 
 def test_draw_vertical_options_without_selection(make_terminal):
@@ -112,7 +123,7 @@ def test_draw_vertical_options_without_selection(make_terminal):
 
     draw_vertical_options(terminal, 0, 0, ["a"], selected=None)
 
-    assert terminal.writes == [(0, 0, "  a", 0)]
+    assert terminal.writes == [(0, 0, "  a", terminal.palette.text)]
 
 
 def test_draw_horizontal_options_centers_items_on_one_line(make_terminal):
@@ -125,7 +136,7 @@ def test_draw_horizontal_options_centers_items_on_one_line(make_terminal):
     start = (terminal.size[1] - total_width) // 2
     assert terminal.writes == [
         (3, start, "> ab", palette.accent),
-        (3, start + len("> ab") + len(HORIZONTAL_GAP), "  c", 0),
+        (3, start + len("> ab") + len(HORIZONTAL_GAP), "  c", palette.text),
     ]
 
 

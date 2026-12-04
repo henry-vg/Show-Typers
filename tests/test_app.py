@@ -65,8 +65,8 @@ def test_run_app_starts_setup_at_default_source(make_terminal, monkeypatch, log)
 
 def test_run_app_keeps_options_when_returning_to_menu(make_terminal, scripted, log):
     scripted([TypingOutcome.ABORT], [])
-    up_to_punctuation = [curses.KEY_UP] * 4
-    keys = [*up_to_punctuation, " ", *[curses.KEY_DOWN] * 4, ENTER, ENTER, ESCAPE]
+    up_to_punctuation = [curses.KEY_UP] * 5
+    keys = [*up_to_punctuation, " ", *[curses.KEY_DOWN] * 5, ENTER, ENTER, ESCAPE]
     terminal = make_terminal(*keys)
 
     run_app(terminal, WORD_SOURCES, log)
@@ -76,8 +76,8 @@ def test_run_app_keeps_options_when_returning_to_menu(make_terminal, scripted, l
 
 def test_run_app_keeps_mode_when_returning_to_menu(make_terminal, scripted, log):
     scripted([TypingOutcome.ABORT], [])
-    up_to_words = [curses.KEY_UP] * 5
-    keys = [*up_to_words, ENTER, *[curses.KEY_DOWN] * 5, ENTER, ENTER, ESCAPE]
+    up_to_words = [curses.KEY_UP] * 6
+    keys = [*up_to_words, ENTER, *[curses.KEY_DOWN] * 6, ENTER, ENTER, ESCAPE]
     terminal = make_terminal(*keys)
 
     run_app(terminal, WORD_SOURCES, log)
@@ -134,17 +134,19 @@ def test_play_records_keystrokes_and_shows_their_timeline(make_terminal, monkeyp
     monkeypatch.setattr(
         app,
         "show_results",
-        lambda terminal, stats, consistency, timeline, config: (
-            shown.append((consistency, timeline)) or ResultsAction.MENU
+        lambda terminal, result, previous, timeline, config: (
+            shown.append((result, previous, timeline)) or ResultsAction.MENU
         ),
     )
 
     play(make_terminal(), CONFIG, log)
 
     assert [event.char for event in log.read()] == ["h", "x"]
-    [(consistency, timeline)] = shown
+    [(result, previous, timeline)] = shown
     assert [(point.second, point.errors) for point in timeline] == [(1, 1)]
-    assert consistency == compute_consistency(log.read(), timeline)
+    assert result.consistency == compute_consistency(log.read(), timeline)
+    assert result.stats.characters.incorrect == 1
+    assert previous is None
 
 
 def test_play_clears_previous_round_from_log(make_terminal, scripted, log):
@@ -172,9 +174,15 @@ def test_play_restarts_until_results_leave(make_terminal, scripted, log):
 
 
 @pytest.fixture
-def recorded_rounds(monkeypatch):
+def shown_results():
+    return []
+
+
+@pytest.fixture
+def recorded_rounds(monkeypatch, shown_results):
     """Simula rodadas que digitam a primeira palavra e registram a sessão, o título e o
-    fantasma recebidos, respondendo na tela final com as ações dadas."""
+    fantasma recebidos, respondendo na tela final com as ações dadas. O resultado e o
+    resultado anterior recebidos pela tela final vão para `shown_results`."""
     rounds = []
 
     def script(actions, outcomes=None):
@@ -190,8 +198,12 @@ def recorded_rounds(monkeypatch):
                 session.finish()
             return outcome
 
+        def show(terminal, result, previous, timeline, config):
+            shown_results.append((result, previous))
+            return actions.pop(0)
+
         monkeypatch.setattr(app, "run_typing_screen", run)
-        monkeypatch.setattr(app, "show_results", lambda *_: actions.pop(0))
+        monkeypatch.setattr(app, "show_results", show)
         return rounds
 
     return script
@@ -267,3 +279,30 @@ def test_play_new_round_drops_words_and_ghost(make_terminal, recorded_rounds, lo
     _, _, new_round = rounds
     assert new_round[1] == "English · 15s"
     assert new_round[2] is None
+
+
+def test_play_compares_only_repeated_round_with_previous_result(
+    make_terminal, recorded_rounds, shown_results, log
+):
+    recorded_rounds([ResultsAction.REPEAT, ResultsAction.NEXT, ResultsAction.MENU])
+
+    play(make_terminal(), MANY_WORDS_CONFIG, log)
+
+    (first, first_previous), (_, repeated_previous), (_, next_previous) = shown_results
+    assert first_previous is None
+    assert repeated_previous is first
+    assert next_previous is None
+
+
+def test_play_restart_during_repeat_keeps_previous_result(
+    make_terminal, recorded_rounds, shown_results, log
+):
+    recorded_rounds(
+        [ResultsAction.REPEAT, ResultsAction.MENU],
+        outcomes=[TypingOutcome.FINISHED, TypingOutcome.RESTART, TypingOutcome.FINISHED],
+    )
+
+    play(make_terminal(), MANY_WORDS_CONFIG, log)
+
+    (first, _), (_, previous) = shown_results
+    assert previous is first
