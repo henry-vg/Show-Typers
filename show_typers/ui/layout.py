@@ -27,12 +27,13 @@ def overlay_ghost(
     return overlaid
 
 
-def wrap_lines(widths: Sequence[int], max_width: int) -> list[list[int]]:
-    """Distribui os índices das palavras em linhas separadas por um espaço."""
+def wrap_lines(widths: Sequence[int], max_width: int, gap: int = 1) -> list[list[int]]:
+    """Distribui os índices dos itens em linhas, com `gap` colunas entre itens vizinhos. Um
+    item mais largo que a linha fica sozinho nela."""
     lines: list[list[int]] = [[]]
     line_width = 0
     for index, width in enumerate(widths):
-        width_with_word = line_width + 1 + width if lines[-1] else width
+        width_with_word = line_width + gap + width if lines[-1] else width
         if lines[-1] and width_with_word > max_width:
             lines.append([index])
             line_width = width

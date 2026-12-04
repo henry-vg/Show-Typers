@@ -20,13 +20,14 @@ LEFT_ORIGIN = "└"
 RIGHT_ORIGIN = "┘"
 ERROR_MARKER = "•"
 LEGEND_LINE = "──"
-LEGEND_GAP = "   "
+LEGEND_GAP = "  "
 
 
 class ChartStyle(Enum):
     AXIS = auto()
     LABEL = auto()
     LINE = auto()
+    RAW = auto()
     BURST = auto()
     ERROR = auto()
 
@@ -68,9 +69,9 @@ class _Plot:
 
 
 def render_wpm_chart(timeline: Sequence[TimelinePoint], width: int, height: int) -> list[ChartCell]:
-    """Desenha o WPM acumulado e o burst de cada segundo como linhas, na escala do eixo
-    esquerdo, e os erros de cada segundo como marcadores na escala do eixo direito, com uma
-    legenda abaixo.
+    """Desenha o WPM e o WPM bruto acumulados e o burst de cada segundo como linhas, na
+    escala do eixo esquerdo, e os erros de cada segundo como marcadores, na escala do eixo
+    direito, com uma legenda abaixo.
 
     As células são relativas ao canto superior esquerdo da área width × height, na ordem em
     que devem ser desenhadas. Retorna lista vazia sem dados ou sem espaço suficiente.
@@ -101,15 +102,16 @@ def render_wpm_chart(timeline: Sequence[TimelinePoint], width: int, height: int)
         plot, error_labels, errors_max, column=right_axis + 2, width=error_label_width
     )
     cells += _line(plot, [point.burst_wpm for point in timeline], wpm_max, ChartStyle.BURST)
+    cells += _line(plot, [point.raw_wpm for point in timeline], wpm_max, ChartStyle.RAW)
     cells += _line(plot, [point.wpm for point in timeline], wpm_max, ChartStyle.LINE)
     cells += [_error_marker(plot, point, errors_max) for point in timeline if point.errors]
     cells += _x_labels(plot, right_limit=right_axis + 1, row=plot.height + 1)
-    cells += _legend(plot.left, row=plot.height + X_AXIS_ROWS)
+    cells += _legend(plot.left, row=plot.height + X_AXIS_ROWS, width=width)
     return cells
 
 
 def _wpm_axis_max(timeline: Sequence[TimelinePoint]) -> int:
-    highest = max(max(point.wpm, point.burst_wpm) for point in timeline)
+    highest = max(max(point.wpm, point.raw_wpm, point.burst_wpm) for point in timeline)
     return max(Y_STEP, math.ceil(highest / Y_STEP) * Y_STEP)
 
 
@@ -196,15 +198,19 @@ def _x_labels(plot: _Plot, right_limit: int, row: int) -> list[ChartCell]:
     return [*cells, last]
 
 
-def _legend(left: int, row: int) -> list[ChartCell]:
+def _legend(left: int, row: int, width: int) -> list[ChartCell]:
+    """Itens da legenda lado a lado; os que não cabem na largura são omitidos."""
     items = [
         (f"{LEGEND_LINE} wpm", ChartStyle.LINE),
+        (f"{LEGEND_LINE} raw", ChartStyle.RAW),
         (f"{LEGEND_LINE} burst", ChartStyle.BURST),
         (f"{ERROR_MARKER} errors", ChartStyle.ERROR),
     ]
     cells = []
     column = left
     for text, style in items:
+        if column + len(text) > width:
+            break
         cells.append(ChartCell(row, column, text, style))
         column += len(text) + len(LEGEND_GAP)
     return cells

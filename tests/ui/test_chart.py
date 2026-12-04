@@ -16,12 +16,15 @@ X_LABELS_ROW = PLOT_HEIGHT + 1
 LEGEND_ROW = PLOT_HEIGHT + 2
 
 
-def timeline(*wpms, bursts=None, errors=None):
+def timeline(*wpms, raws=None, bursts=None, errors=None):
+    raws = raws or list(wpms)
     bursts = bursts or [0] * len(wpms)
     errors = errors or [0] * len(wpms)
     return [
-        TimelinePoint(second=index + 1, wpm=wpm, burst_wpm=burst, errors=error)
-        for index, (wpm, burst, error) in enumerate(zip(wpms, bursts, errors, strict=True))
+        TimelinePoint(second=index + 1, wpm=wpm, raw_wpm=raw, burst_wpm=burst, errors=error)
+        for index, (wpm, raw, burst, error) in enumerate(
+            zip(wpms, raws, bursts, errors, strict=True)
+        )
     ]
 
 
@@ -86,6 +89,12 @@ def test_render_wpm_chart_left_scale_covers_wpm_and_burst():
     assert "45" in labels.values()
 
 
+def test_render_wpm_chart_left_scale_covers_raw():
+    cells = render_wpm_chart(timeline(42, 57, raws=[85, 60]), WIDTH, HEIGHT)
+
+    assert y_labels(cells, on_left=True)[0] == "90"
+
+
 def test_render_wpm_chart_left_scale_has_minimum_when_wpm_is_zero():
     cells = render_wpm_chart(timeline(0, 0), WIDTH, HEIGHT)
 
@@ -123,13 +132,16 @@ def test_render_wpm_chart_draws_wpm_line_across_the_plot():
     assert {cell.row for cell in line} >= {0, PLOT_HEIGHT - 1}
 
 
-def test_render_wpm_chart_draws_burst_line_before_wpm_line():
-    cells = render_wpm_chart(timeline(30, 30, bursts=[60, 0]), WIDTH, HEIGHT)
+def test_render_wpm_chart_draws_burst_then_raw_then_wpm_line():
+    cells = render_wpm_chart(timeline(30, 30, raws=[40, 50], bursts=[60, 0]), WIDTH, HEIGHT)
 
     burst = plot_cells(cells, ChartStyle.BURST)
+    raw = plot_cells(cells, ChartStyle.RAW)
     line = plot_cells(cells, ChartStyle.LINE)
     assert {cell.row for cell in burst} >= {0, PLOT_HEIGHT - 1}
-    assert max(cells.index(cell) for cell in burst) < min(cells.index(cell) for cell in line)
+    assert raw
+    assert max(cells.index(cell) for cell in burst) < min(cells.index(cell) for cell in raw)
+    assert max(cells.index(cell) for cell in raw) < min(cells.index(cell) for cell in line)
 
 
 def test_render_wpm_chart_draws_single_point():
@@ -151,7 +163,11 @@ def test_render_wpm_chart_draws_errors_after_lines():
     cells = render_wpm_chart(timeline(50, 50, bursts=[50, 50], errors=[2, 0]), WIDTH, HEIGHT)
 
     [marker] = plot_cells(cells, ChartStyle.ERROR)
-    lines = plot_cells(cells, ChartStyle.LINE) + plot_cells(cells, ChartStyle.BURST)
+    lines = [
+        cell
+        for style in (ChartStyle.LINE, ChartStyle.RAW, ChartStyle.BURST)
+        for cell in plot_cells(cells, style)
+    ]
     assert cells.index(marker) > max(cells.index(cell) for cell in lines)
 
 
@@ -191,6 +207,14 @@ def test_render_wpm_chart_draws_legend_with_series_styles():
     legend = [(cell.text, cell.style) for cell in cells if cell.row == LEGEND_ROW]
     assert legend == [
         ("── wpm", ChartStyle.LINE),
+        ("── raw", ChartStyle.RAW),
         ("── burst", ChartStyle.BURST),
         ("• errors", ChartStyle.ERROR),
     ]
+
+
+def test_render_wpm_chart_omits_legend_items_that_do_not_fit():
+    cells = render_wpm_chart(timeline(10, 20), width=30, height=HEIGHT)
+
+    legend = [cell.text for cell in cells if cell.row == LEGEND_ROW]
+    assert legend == ["── wpm", "── raw", "── burst"]

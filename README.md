@@ -1,6 +1,6 @@
 # show-typers
 
-Teste de digitação no terminal, no estilo do monkeytype. Você escolhe um dicionário, as opções de texto (pontuação, maiúsculas, diacríticos) e uma duração; as palavras aparecem esmaecidas e ganham cor conforme você digita (verde para certo, vermelho para errado). WPM, raw e precisão são atualizados ao vivo; no final aparecem o resultado e um gráfico de WPM e burst ao longo do tempo, com os erros de cada segundo marcados em vermelho.
+Teste de digitação no terminal, no estilo do monkeytype. Você escolhe um dicionário, as opções de texto (pontuação, maiúsculas, diacríticos) e uma duração; as palavras aparecem esmaecidas e ganham cor conforme você digita (verde para certo, vermelho para errado). WPM, raw e precisão são atualizados ao vivo; no final aparecem o resultado e um gráfico de WPM, raw e burst ao longo do tempo, com os erros de cada segundo marcados em vermelho.
 
 Usa apenas a biblioteca padrão (`curses`), então roda em Linux, macOS e WSL. No Windows nativo é preciso instalar `windows-curses`.
 
@@ -66,8 +66,11 @@ No Random, as letras minúsculas estão sempre no sorteio e têm peso maior que 
 - **WPM**: caracteres das palavras corretas (incluindo o espaço de cada uma) mais o trecho correto da palavra em andamento, divididos por 5 e pelos minutos decorridos.
 - **Precisão**: teclas corretas ÷ teclas digitadas. Cada tecla é avaliada no momento em que é digitada; o espaço conta como correto quando a palavra está completa e certa. Caracteres além do tamanho da palavra contam como erro.
 - **Raw**: todas as teclas digitadas, certas ou erradas, exceto backspace (letras e espaços), divididas por 5 e pelos minutos decorridos.
+- **Consistency**: calculada como no monkeytype. Cada série de valores vira um coeficiente de variação (desvio padrão populacional ÷ média), convertido em porcentagem por `100 × (1 − tanh(c + c³/3 + c⁵/5))`: 100% é ritmo constante, e quanto mais variação, mais perto de 0%. O valor principal usa o burst de cada segundo, arredondado para inteiro; o `key` usa o intervalo, em milissegundos, entre teclas consecutivas (letras, espaços e backspaces que alteraram o texto). Sem dados, ou com média zero, vale 0%.
 - **Caracteres** (`correct/incorrect/extra/missed`): o texto final de cada palavra, depois dos backspaces, comparado com o alvo posição a posição. `extra` são caracteres além do tamanho da palavra; `missed`, os que faltaram nas palavras encerradas com espaço. A palavra em andamento não conta `missed`, e espaços não entram na contagem.
 - **Tempo**: o resultado não repete o cronômetro (que passa alguns milissegundos do limite); a duração escolhida aparece no título, como em `Portuguese · 30s`.
+
+Na tela final, as métricas ficam lado a lado, com o rótulo sobre o valor, e quebram em mais de uma linha quando não cabem na largura do terminal.
 
 ### Repetir contra a rodada anterior
 
@@ -85,7 +88,7 @@ Durante a rodada, cada tecla é gravada como uma linha JSON (`KeystrokeEvent`) e
 {"elapsed_seconds": 1.42, "kind": "character", "char": "a", "is_error": false, "word_index": 2, "correct_chars": 11}
 ```
 
-`kind` é `character`, `space` ou `backspace`; `correct_chars` é o total de caracteres que contam para o WPM logo após a tecla. Ao fim da rodada, `build_timeline` lê o arquivo e gera uma amostra por segundo: o WPM acumulado no fim do segundo, o burst (raw WPM só das teclas daquele segundo) e quantos erros houve nele. O gráfico desenha o WPM e o burst como linhas (em braille, 2×4 pontos por célula) na escala do eixo esquerdo, e marca com `•` vermelho os erros de cada segundo na altura da sua contagem, na escala do eixo direito. Uma legenda abaixo identifica as séries. Ele só aparece se o terminal tiver altura suficiente.
+`kind` é `character`, `space` ou `backspace`; `correct_chars` é o total de caracteres que contam para o WPM logo após a tecla. Ao fim da rodada, `build_timeline` lê o arquivo e gera uma amostra por segundo: o WPM e o raw acumulados no fim do segundo, o burst (raw WPM só das teclas daquele segundo) e quantos erros houve nele. O gráfico desenha o WPM (amarelo), o raw (ciano) e o burst (esmaecido) como linhas (em braille, 2×4 pontos por célula) na escala do eixo esquerdo, e marca com `•` vermelho os erros de cada segundo na altura da sua contagem, na escala do eixo direito. Uma legenda abaixo identifica as séries; itens que não cabem na largura são omitidos. Ele só aparece se o terminal tiver altura suficiente.
 
 ## Arquitetura
 
@@ -106,7 +109,8 @@ show_typers/
 ├── word_comparison.py # compare_word: estado de cada caractere de uma palavra (certo, errado, extra, faltante)
 ├── keystrokes.py      # KeystrokeEvent: o que aconteceu em cada tecla
 ├── keystroke_log.py   # KeystrokeLog: grava e lê os eventos da rodada em JSON Lines
-├── timeline.py        # build_timeline: eventos → uma amostra (WPM, burst, erros) por segundo
+├── timeline.py        # build_timeline: eventos → uma amostra (WPM, raw, burst, erros) por segundo
+├── consistency.py     # compute_consistency: constância do burst e do intervalo entre teclas
 ├── ghost.py           # GhostReplay: reprodução de uma rodada gravada
 ├── stats.py           # compute_stats: WPM, raw, precisão e contagem de caracteres (via compare_word)
 ├── limits.py          # SessionLimit (protocolo) e TimeLimit

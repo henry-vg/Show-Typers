@@ -1,9 +1,11 @@
 import curses
 
 import pytest
+
 from show_typers import app
 from show_typers.app import play, run_app
 from show_typers.config import SessionConfig, TextOptions
+from show_typers.consistency import compute_consistency
 from show_typers.dictionaries import Dictionary
 from show_typers.keystroke_log import KeystrokeLog
 from show_typers.keystrokes import KeystrokeEvent, KeystrokeKind
@@ -101,14 +103,17 @@ def test_play_records_keystrokes_and_shows_their_timeline(make_terminal, monkeyp
     monkeypatch.setattr(
         app,
         "show_results",
-        lambda terminal, stats, timeline, config: shown.append(timeline) or ResultsAction.MENU,
+        lambda terminal, stats, consistency, timeline, config: (
+            shown.append((consistency, timeline)) or ResultsAction.MENU
+        ),
     )
 
     play(make_terminal(), CONFIG, log)
 
     assert [event.char for event in log.read()] == ["h", "x"]
-    [timeline] = shown
+    [(consistency, timeline)] = shown
     assert [(point.second, point.errors) for point in timeline] == [(1, 1)]
+    assert consistency == compute_consistency(log.read(), timeline)
 
 
 def test_play_clears_previous_round_from_log(make_terminal, scripted, log):

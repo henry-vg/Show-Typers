@@ -1,6 +1,7 @@
 from collections.abc import Callable, Iterable, Iterator
 
 import pytest
+
 from show_typers.keystrokes import KeystrokeListener
 from show_typers.session import TypingSession
 from show_typers.ui.terminal import BLOCKING, Key, Palette
@@ -24,6 +25,7 @@ class FakeTerminal:
         ghost=6,
         ghost_error=7,
         ghost_caret=8,
+        secondary=9,
     )
     size = (24, 80)
 

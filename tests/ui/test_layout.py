@@ -10,6 +10,10 @@ def test_wrap_lines_keeps_word_wider_than_line_alone():
     assert wrap_lines([10, 2], max_width=5) == [[0], [1]]
 
 
+def test_wrap_lines_uses_gap_between_items():
+    assert wrap_lines([3, 3, 3], max_width=10, gap=4) == [[0, 1], [2]]
+
+
 def test_wrap_lines_returns_single_empty_line_without_words():
     assert wrap_lines([], max_width=5) == [[]]
 

@@ -12,6 +12,7 @@ class Palette:
     incorrect: int
     missed: int
     accent: int
+    secondary: int
     muted: int
     ghost: int
     ghost_error: int

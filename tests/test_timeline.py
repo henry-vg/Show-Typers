@@ -1,4 +1,5 @@
 import pytest
+
 from show_typers.keystrokes import KeystrokeEvent, KeystrokeKind
 from show_typers.timeline import TimelinePoint, build_timeline
 
@@ -24,8 +25,20 @@ def test_build_timeline_samples_cumulative_wpm_at_end_of_each_second():
     timeline = build_timeline(events, 2)
 
     assert timeline == [
-        TimelinePoint(second=1, wpm=pytest.approx(60), burst_wpm=pytest.approx(24), errors=0),
-        TimelinePoint(second=2, wpm=pytest.approx(60), burst_wpm=pytest.approx(12), errors=0),
+        TimelinePoint(
+            second=1,
+            wpm=pytest.approx(60),
+            raw_wpm=pytest.approx(24),
+            burst_wpm=pytest.approx(24),
+            errors=0,
+        ),
+        TimelinePoint(
+            second=2,
+            wpm=pytest.approx(60),
+            raw_wpm=pytest.approx(18),
+            burst_wpm=pytest.approx(12),
+            errors=0,
+        ),
     ]
 
 
@@ -70,6 +83,7 @@ def test_build_timeline_has_one_point_for_sub_second_round():
         TimelinePoint(
             second=1,
             wpm=pytest.approx(2 / 5 / (0.3 / 60)),
+            raw_wpm=pytest.approx(1 / 5 / (0.3 / 60)),
             burst_wpm=pytest.approx(1 / 5 / (0.3 / 60)),
             errors=0,
         )
@@ -96,3 +110,19 @@ def test_build_timeline_burst_of_last_second_uses_its_real_length():
 
     assert timeline[-1].burst_wpm == pytest.approx(2 / 5 / (1.04 / 60))
     assert timeline[0].burst_wpm == 0
+
+
+def test_build_timeline_raw_accumulates_typed_keys_except_backspaces():
+    events = [
+        keystroke(0.1, 1),
+        keystroke(0.2, 0, kind=KeystrokeKind.BACKSPACE),
+        keystroke(1.5, 1, is_error=True),
+        keystroke(1.6, 2, kind=KeystrokeKind.SPACE),
+    ]
+
+    timeline = build_timeline(events, 2)
+
+    assert [point.raw_wpm for point in timeline] == [
+        pytest.approx(1 / 5 * 60),
+        pytest.approx(3 / 5 / (2 / 60)),
+    ]

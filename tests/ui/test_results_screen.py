@@ -1,7 +1,9 @@
 import curses
 
 import pytest
+
 from show_typers.config import SessionConfig, TextOptions
+from show_typers.consistency import Consistency
 from show_typers.dictionaries import Dictionary
 from show_typers.limits import TimeLimit
 from show_typers.stats import CharacterCounts, SessionStats
@@ -15,13 +17,14 @@ STATS = SessionStats(
     accuracy=96.789,
     characters=CharacterCounts(correct=150, incorrect=3, extra=1, missed=2),
 )
+CONSISTENCY = Consistency(burst=78.4234, key=65.0791)
 CONFIG = SessionConfig(
     word_source=Dictionary("English", ("a",)), limit=TimeLimit(30), text_options=TextOptions()
 )
 TIMELINE = [
-    TimelinePoint(second=1, wpm=60, burst_wpm=60, errors=0),
-    TimelinePoint(second=2, wpm=70, burst_wpm=70, errors=1),
-    TimelinePoint(second=3, wpm=72, burst_wpm=72, errors=0),
+    TimelinePoint(second=1, wpm=60, raw_wpm=60, burst_wpm=60, errors=0),
+    TimelinePoint(second=2, wpm=70, raw_wpm=75, burst_wpm=70, errors=1),
+    TimelinePoint(second=3, wpm=72, raw_wpm=80, burst_wpm=72, errors=0),
 ]
 LEFT = curses.KEY_LEFT
 RIGHT = curses.KEY_RIGHT
@@ -29,7 +32,7 @@ ENTER = "\n"
 
 
 def show(terminal, timeline=TIMELINE):
-    return show_results(terminal, STATS, timeline, CONFIG)
+    return show_results(terminal, STATS, CONSISTENCY, timeline, CONFIG)
 
 
 @pytest.mark.parametrize(
@@ -71,6 +74,8 @@ def test_show_results_draws_stats_with_one_decimal(make_terminal):
         "raw",
         "80.0",
         "96.8%",
+        "consistency",
+        "78.4% (key 65.1%)",
         "correct/incorrect/extra/missed",
         "150/3/1/2",
     ):
@@ -80,25 +85,51 @@ def test_show_results_draws_stats_with_one_decimal(make_terminal):
     assert "30.1" not in terminal.text
 
 
-def test_show_results_draws_each_value_below_its_label_in_one_row(make_terminal):
-    terminal = make_terminal(ENTER)
+STAT_LABELS = (
+    "words per minute",
+    "raw",
+    "accuracy",
+    "consistency",
+    "correct/incorrect/extra/missed",
+)
+STAT_VALUES = ("72.3", "80.0", "96.8%", "78.4% (key 65.1%)", "150/3/1/2")
 
-    show(terminal)
 
-    labels_row = next(y for y, _, text, _ in terminal.writes if "words per minute" in text)
+def stat_rows(terminal):
+    """Pares (rótulos, valores) de cada linha de métricas, de cima para baixo, com a linha
+    em que estão os rótulos."""
+    label_ys = sorted({y for y, _, text, _ in terminal.writes if text.strip() in STAT_LABELS})
 
     def row(y):
         return [(x, text) for row_y, x, text, _ in terminal.writes if row_y == y]
 
-    labels, values = row(labels_row), row(labels_row + 1)
-    assert [text.strip() for _, text in labels] == [
-        "words per minute",
-        "raw",
-        "accuracy",
-        "correct/incorrect/extra/missed",
-    ]
-    assert [text.strip() for _, text in values] == ["72.3", "80.0", "96.8%", "150/3/1/2"]
+    return [(y, row(y), row(y + 1)) for y in label_ys]
+
+
+def test_show_results_draws_each_value_below_its_label_in_one_row(make_terminal):
+    terminal = make_terminal(ENTER)
+    terminal.size = (40, 140)
+
+    show(terminal)
+
+    [(_, labels, values)] = stat_rows(terminal)
+    assert [text.strip() for _, text in labels] == list(STAT_LABELS)
+    assert [text.strip() for _, text in values] == list(STAT_VALUES)
     assert [(x, len(text)) for x, text in labels] == [(x, len(text)) for x, text in values]
+
+
+def test_show_results_wraps_stats_that_do_not_fit_the_width(make_terminal):
+    terminal = make_terminal(ENTER)
+
+    show(terminal)
+
+    (first_y, first_labels, _), (second_y, second_labels, second_values) = stat_rows(terminal)
+    assert [text.strip() for _, text in first_labels] == list(STAT_LABELS[:4])
+    assert [text.strip() for _, text in second_labels] == list(STAT_LABELS[4:])
+    assert [text.strip() for _, text in second_values] == list(STAT_VALUES[4:])
+    assert second_y == first_y + 3
+    _, width = terminal.size
+    assert all(x + len(text) <= width for x, text in first_labels + second_labels)
 
 
 def test_show_results_hint_lists_only_selection_keys(make_terminal):

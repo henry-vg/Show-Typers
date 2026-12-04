@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from itertools import chain
 
 from show_typers.config import SessionConfig, TextOptions, WordSource
+from show_typers.consistency import compute_consistency
 from show_typers.ghost import GhostReplay
 from show_typers.keystroke_log import KeystrokeLog
 from show_typers.keystrokes import KeystrokeEvent
@@ -64,7 +65,8 @@ def play(terminal: Terminal, config: SessionConfig, keystroke_log: KeystrokeLog)
 
         events = keystroke_log.read()
         timeline = build_timeline(events, session.elapsed_seconds)
-        action = show_results(terminal, compute_stats(session), timeline, config)
+        consistency = compute_consistency(events, timeline)
+        action = show_results(terminal, compute_stats(session), consistency, timeline, config)
         if action is ResultsAction.REPEAT:
             repeated_words = tuple(session.words)
             ghost_events = tuple(events)
