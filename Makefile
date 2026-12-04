@@ -6,6 +6,9 @@ install:
 run:
 	@uv run python -m show_typers
 
+run-no-uv:
+	@python3 -m show_typers
+
 test:
 	uv run pytest
 
