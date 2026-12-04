@@ -9,7 +9,7 @@ from show_typers.consistency import compute_consistency
 from show_typers.dictionaries import Dictionary
 from show_typers.keystroke_log import KeystrokeLog
 from show_typers.keystrokes import KeystrokeEvent, KeystrokeKind
-from show_typers.limits import TimeLimit
+from show_typers.limits import TimeLimit, WordLimit
 from show_typers.ui.results_screen import ResultsAction
 from show_typers.ui.typing_screen import TypingOutcome
 
@@ -65,12 +65,43 @@ def test_run_app_starts_setup_at_default_source(make_terminal, monkeypatch, log)
 
 def test_run_app_keeps_options_when_returning_to_menu(make_terminal, scripted, log):
     scripted([TypingOutcome.ABORT], [])
-    keys = [curses.KEY_DOWN, " ", curses.KEY_UP, ENTER, ENTER, ESCAPE]
+    up_to_punctuation = [curses.KEY_UP] * 4
+    keys = [*up_to_punctuation, " ", *[curses.KEY_DOWN] * 4, ENTER, ENTER, ESCAPE]
     terminal = make_terminal(*keys)
 
     run_app(terminal, WORD_SOURCES, log)
 
     assert "[x] Punctuation" in terminal.text
+
+
+def test_run_app_keeps_mode_when_returning_to_menu(make_terminal, scripted, log):
+    scripted([TypingOutcome.ABORT], [])
+    up_to_words = [curses.KEY_UP] * 5
+    keys = [*up_to_words, ENTER, *[curses.KEY_DOWN] * 5, ENTER, ENTER, ESCAPE]
+    terminal = make_terminal(*keys)
+
+    run_app(terminal, WORD_SOURCES, log)
+
+    assert "(•) words" in terminal.text
+
+
+def test_play_restricts_words_to_the_limit(make_terminal, monkeypatch, log):
+    captured = []
+
+    def capture_words(terminal, session, *_):
+        captured.append(list(session.words))
+        return TypingOutcome.ABORT
+
+    monkeypatch.setattr(app, "run_typing_screen", capture_words)
+    config = SessionConfig(
+        word_source=Dictionary("English", ("house",)),
+        limit=WordLimit(3),
+        text_options=TextOptions(),
+    )
+
+    play(make_terminal(), config, log)
+
+    assert captured == [["house", "house", "house"]]
 
 
 def test_play_applies_text_options_to_words(make_terminal, monkeypatch, log):

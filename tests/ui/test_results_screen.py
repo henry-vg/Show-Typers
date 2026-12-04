@@ -5,7 +5,7 @@ import pytest
 from show_typers.config import SessionConfig, TextOptions
 from show_typers.consistency import Consistency
 from show_typers.dictionaries import Dictionary
-from show_typers.limits import TimeLimit
+from show_typers.limits import TimeLimit, WordLimit
 from show_typers.stats import CharacterCounts, SessionStats
 from show_typers.timeline import TimelinePoint
 from show_typers.ui.chart import ERROR_MARKER
@@ -16,6 +16,7 @@ STATS = SessionStats(
     raw_wpm=80.04,
     accuracy=96.789,
     characters=CharacterCounts(correct=150, incorrect=3, extra=1, missed=2),
+    elapsed_seconds=23.44,
 )
 CONSISTENCY = Consistency(burst=78.4234, key=65.0791)
 CONFIG = SessionConfig(
@@ -31,8 +32,8 @@ RIGHT = curses.KEY_RIGHT
 ENTER = "\n"
 
 
-def show(terminal, timeline=TIMELINE):
-    return show_results(terminal, STATS, CONSISTENCY, timeline, CONFIG)
+def show(terminal, timeline=TIMELINE, config=CONFIG):
+    return show_results(terminal, STATS, CONSISTENCY, timeline, config)
 
 
 @pytest.mark.parametrize(
@@ -130,6 +131,30 @@ def test_show_results_wraps_stats_that_do_not_fit_the_width(make_terminal):
     assert second_y == first_y + 3
     _, width = terminal.size
     assert all(x + len(text) <= width for x, text in first_labels + second_labels)
+
+
+def test_show_results_shows_elapsed_time_in_words_mode(make_terminal):
+    terminal = make_terminal(ENTER)
+    config = SessionConfig(
+        word_source=Dictionary("English", ("a",)), limit=WordLimit(35), text_options=TextOptions()
+    )
+
+    show(terminal, config=config)
+
+    assert "English · 35 words" in terminal.text
+    labels = [text.strip() for _, _, text, _ in terminal.writes]
+    assert "time" in labels
+    assert "23.4s" in labels
+
+
+def test_show_results_hides_elapsed_time_in_time_mode(make_terminal):
+    terminal = make_terminal(ENTER)
+
+    show(terminal)
+
+    labels = [text.strip() for _, _, text, _ in terminal.writes]
+    assert "time" not in labels
+    assert "23.4s" not in labels
 
 
 def test_show_results_hint_lists_only_selection_keys(make_terminal):

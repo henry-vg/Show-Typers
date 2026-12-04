@@ -33,17 +33,18 @@ def run_typing_screen(
     title: str,
     ghost: GhostReplay | None = None,
 ) -> TypingOutcome:
-    """Executa a rodada. Com `ghost`, a rodada anterior é reproduzida no mesmo ritmo,
-    a partir da primeira tecla."""
+    """Executa a rodada até `limit` ser atingido. Uma tecla lida depois disso é descartada.
+    Com `ghost`, a rodada anterior é reproduzida no mesmo ritmo, a partir da primeira
+    tecla."""
     while True:
+        if limit.is_reached(session):
+            session.finish()
+            return TypingOutcome.FINISHED
         if ghost is not None and session.is_started:
             ghost.advance_to(session.elapsed_seconds)
         _draw(terminal, session, limit, title, ghost)
         key = terminal.read_key(TICK_MS)
-        if limit.is_reached(session):
-            session.finish()
-            return TypingOutcome.FINISHED
-        if key is None:
+        if key is None or limit.is_reached(session):
             continue
         outcome = handle_key(session, key)
         if outcome is not None:

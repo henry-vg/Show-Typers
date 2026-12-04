@@ -3,6 +3,7 @@ from enum import Enum, auto
 
 from show_typers.config import SessionConfig
 from show_typers.consistency import Consistency
+from show_typers.limits import LimitMode
 from show_typers.stats import CharacterCounts, SessionStats
 from show_typers.timeline import TimelinePoint
 from show_typers.ui.chart import ChartStyle, render_wpm_chart
@@ -67,7 +68,7 @@ def _draw(
 ) -> None:
     height, width = terminal.size
     palette = terminal.palette
-    columns = _stat_columns(stats, consistency)
+    columns = _stat_columns(stats, consistency, config.limit.mode)
     stat_lines = wrap_lines(
         [_column_width(column) for column in columns],
         width - HORIZONTAL_MARGIN,
@@ -106,14 +107,21 @@ def _draw(
     terminal.refresh()
 
 
-def _stat_columns(stats: SessionStats, consistency: Consistency) -> list[tuple[str, str]]:
-    return [
+def _stat_columns(
+    stats: SessionStats, consistency: Consistency, mode: LimitMode
+) -> list[tuple[str, str]]:
+    """Métricas exibidas. O tempo gasto só aparece no modo por palavras, porque no modo por
+    tempo a duração já está no título."""
+    columns = [
         ("words per minute", f"{stats.wpm:.1f}"),
         ("raw", f"{stats.raw_wpm:.1f}"),
         ("accuracy", f"{stats.accuracy:.1f}%"),
         ("consistency", f"{consistency.burst:.1f}% (key {consistency.key:.1f}%)"),
         ("correct/incorrect/extra/missed", _format_characters(stats.characters)),
     ]
+    if mode is LimitMode.WORDS:
+        columns.append(("time", f"{stats.elapsed_seconds:.1f}s"))
+    return columns
 
 
 def _column_width(column: tuple[str, str]) -> int:

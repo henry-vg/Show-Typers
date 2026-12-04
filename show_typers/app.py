@@ -6,6 +6,7 @@ from show_typers.consistency import compute_consistency
 from show_typers.ghost import GhostReplay
 from show_typers.keystroke_log import KeystrokeLog
 from show_typers.keystrokes import KeystrokeEvent
+from show_typers.limits import LimitMode
 from show_typers.session import TypingSession
 from show_typers.stats import compute_stats
 from show_typers.timeline import build_timeline
@@ -24,12 +25,14 @@ def run_app(
     default_source_index: int = 0,
 ) -> None:
     options = TextOptions()
+    mode = LimitMode.TIME
     while (
-        config := choose_config(terminal, word_sources, options, default_source_index)
+        config := choose_config(terminal, word_sources, options, mode, default_source_index)
     ) is not None:
         if play(terminal, config, keystroke_log) is ResultsAction.QUIT:
             return
         options = config.text_options
+        mode = config.limit.mode
 
 
 def play(terminal: Terminal, config: SessionConfig, keystroke_log: KeystrokeLog) -> ResultsAction:
@@ -46,6 +49,7 @@ def play(terminal: Terminal, config: SessionConfig, keystroke_log: KeystrokeLog)
         words = config.word_source.word_stream(config.text_options)
         if repeated_words is not None:
             words = chain(repeated_words, words)
+        words = config.limit.restrict_words(words)
         title = config.title
         ghost = None
         if ghost_events is not None:

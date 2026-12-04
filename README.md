@@ -1,6 +1,6 @@
 # show-typers
 
-Teste de digitação no terminal, no estilo do monkeytype. Você escolhe um dicionário, as opções de texto (pontuação, maiúsculas, diacríticos) e uma duração; as palavras aparecem esmaecidas e ganham cor conforme você digita (verde para certo, vermelho para errado). WPM, raw e precisão são atualizados ao vivo; no final aparecem o resultado e um gráfico de WPM, raw e burst ao longo do tempo, com os erros de cada segundo marcados em vermelho.
+Teste de digitação no terminal, no estilo do monkeytype. Você escolhe o modo (por tempo ou por quantidade de palavras), um dicionário, as opções de texto (pontuação, maiúsculas, diacríticos) e a duração ou a quantidade de palavras; as palavras aparecem esmaecidas e ganham cor conforme você digita (verde para certo, vermelho para errado). WPM, raw e precisão são atualizados ao vivo; no final aparecem o resultado e um gráfico de WPM, raw e burst ao longo do tempo, com os erros de cada segundo marcados em vermelho.
 
 Usa apenas a biblioteca padrão (`curses`), então roda em Linux, macOS e WSL. No Windows nativo é preciso instalar `windows-curses`.
 
@@ -17,6 +17,7 @@ Teclas:
 |-------------|--------------------|----------------------------------------------|
 | Menus       | `↑`/`↓` ou `k`/`j` | navegar                                      |
 | Menus       | `enter` / `esc`    | confirmar / voltar (na tela inicial, sair)   |
+| Inicial     | `espaço`/`enter` sobre um modo   | escolher o modo (time ou words) |
 | Inicial     | `espaço`/`enter` sobre uma opção | ligar/desligar a opção         |
 | Digitação   | `espaço`           | ir para a próxima palavra                    |
 | Digitação   | `backspace`        | apagar; volta para a palavra anterior se ela estiver errada |
@@ -26,9 +27,14 @@ Teclas:
 | Resultado   | `←`/`→`, `enter`   | escolher entre repeat, next, menu e quit (sem atalhos de letra, para não capturar o que foi digitado após o fim do tempo) |
 | Resultado   | `tab` / `esc`      | atalhos para next / voltar ao menu           |
 
-O tempo só começa a contar na primeira tecla. As opções escolhidas na tela inicial são mantidas ao voltar para ela.
+O tempo só começa a contar na primeira tecla. O modo e as opções escolhidos na tela inicial são mantidos ao voltar para ela.
 
-A tela inicial já vem com Portuguese selecionado (`DEFAULT_SOURCE_NAME` em `__main__.py`, comparado com o nome exibido na lista, sem diferenciar maiúsculas); se nenhum item tiver esse nome, a seleção começa no primeiro. A duração já vem em 30s (`DEFAULT_DURATION_SECONDS` em `ui/setup_menu.py`).
+A tela inicial tem três seções, nesta ordem: MODE, OPTIONS e DICTIONARY. Modo e opções são ajustados no lugar; confirmar um dicionário avança para a próxima etapa. A dica no rodapé muda conforme a seleção (`enter select mode`, `enter toggle` ou `enter continue`). Quando os dicionários não cabem na altura do terminal, a lista rola junto com a seleção, e `↑`/`↓` ao lado dela indicam que há itens acima ou abaixo. Depois do dicionário (e do item do grupo, se houver), o próximo menu depende do modo:
+
+- **time**: DURATION, com 15s, 30s, 45s, 60s ou custom (em segundos). A rodada termina quando o tempo acaba.
+- **words**: WORDS, com 15, 35, 50, 100 ou custom (em palavras). O texto tem só essa quantidade de palavras, e a rodada termina ao digitar corretamente a última palavra ou ao encerrá-la com espaço. Durante a rodada, o contador mostra as palavras concluídas (`07/35`).
+
+A tela inicial já vem com Portuguese selecionado (`DEFAULT_SOURCE_NAME` em `__main__.py`, comparado com o nome exibido na lista, sem diferenciar maiúsculas); se nenhum item tiver esse nome, a seleção começa no primeiro. A duração já vem em 30s e a quantidade de palavras em 15 (`DEFAULT_DURATION_SECONDS` e `DEFAULT_WORD_COUNT` em `ui/setup_menu.py`).
 
 ## Dicionários
 
@@ -68,7 +74,7 @@ No Random, as letras minúsculas estão sempre no sorteio e têm peso maior que 
 - **Raw**: todas as teclas digitadas, certas ou erradas, exceto backspace (letras e espaços), divididas por 5 e pelos minutos decorridos.
 - **Consistency**: calculada como no monkeytype. Cada série de valores vira um coeficiente de variação (desvio padrão populacional ÷ média), convertido em porcentagem por `100 × (1 − tanh(c + c³/3 + c⁵/5))`: 100% é ritmo constante, e quanto mais variação, mais perto de 0%. O valor principal usa o burst de cada segundo, arredondado para inteiro; o `key` usa o intervalo, em milissegundos, entre teclas consecutivas (letras, espaços e backspaces que alteraram o texto). Sem dados, ou com média zero, vale 0%.
 - **Caracteres** (`correct/incorrect/extra/missed`): o texto final de cada palavra, depois dos backspaces, comparado com o alvo posição a posição. `extra` são caracteres além do tamanho da palavra; `missed`, os que faltaram nas palavras encerradas com espaço. A palavra em andamento não conta `missed`, e espaços não entram na contagem.
-- **Tempo**: o resultado não repete o cronômetro (que passa alguns milissegundos do limite); a duração escolhida aparece no título, como em `Portuguese · 30s`.
+- **Tempo**: no modo time, o resultado não repete o cronômetro (que passa alguns milissegundos do limite); a duração escolhida aparece no título, como em `Portuguese · 30s`. No modo words, a duração não é fixa, então a tela final mostra também a coluna `time` com o tempo gasto.
 
 Na tela final, as métricas ficam lado a lado, com o rótulo sobre o valor, e quebram em mais de uma linha quando não cabem na largura do terminal.
 
@@ -113,7 +119,7 @@ show_typers/
 ├── consistency.py     # compute_consistency: constância do burst e do intervalo entre teclas
 ├── ghost.py           # GhostReplay: reprodução de uma rodada gravada
 ├── stats.py           # compute_stats: WPM, raw, precisão e contagem de caracteres (via compare_word)
-├── limits.py          # SessionLimit (protocolo) e TimeLimit
+├── limits.py          # LimitMode, SessionLimit (protocolo), TimeLimit e WordLimit
 └── ui/
     ├── terminal.py      # Terminal (protocolo) e Palette: o contrato das telas
     ├── curses_terminal.py # CursesTerminal: implementação de Terminal, único módulo que conversa com o curses
@@ -133,7 +139,7 @@ Cada dicionário é um `WordSource`: um `label`, um `group` opcional e um `word_
 
 ### Estendendo
 
-- **Novo modo de término** (ex.: por quantidade de palavras): criar uma classe em `limits.py` que implemente `SessionLimit` (`label`, `is_reached`, `describe_progress`) e oferecê-la em `ui/setup_menu.py`. A tela de digitação e o cálculo de métricas não mudam.
+- **Novo modo de jogo** (ex.: citação inteira): adicionar o valor em `LimitMode`, criar uma classe em `limits.py` que implemente `SessionLimit` (`mode`, `label`, `restrict_words`, `is_reached`, `describe_progress`) e registrar em `LIMIT_CHOOSERS` (`ui/setup_menu.py`) o menu que escolhe o limite. O modo aparece sozinho na seção MODE; a tela de digitação e o cálculo de métricas não mudam.
 - **Nova opção de texto**: adicionar um campo `bool` em `TextOptions` (ele aparece automaticamente como toggle na tela inicial) e aplicá-lo em `prepare_vocabulary` ou `build_word_stream` e em `character_groups`, para o Random.
 - **Nova fonte de palavras** (ex.: citações, código): criar uma classe com `label`, `group` e `word_stream`, seguindo `WordSource`, e incluí-la na lista montada em `__main__.py`.
 - **Nova configuração por dicionário**: adicionar a chave no JSON, o campo em `Dictionary` e a validação em `dictionaries.py`.

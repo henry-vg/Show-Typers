@@ -53,7 +53,10 @@ class TypingSession:
 
     @property
     def current_word(self) -> str:
-        return self._words[self.current_index]
+        """Palavra em andamento; vazia quando as palavras da rodada acabaram."""
+        if self.current_index < len(self._words):
+            return self._words[self.current_index]
+        return ""
 
     @property
     def is_started(self) -> bool:
@@ -151,4 +154,7 @@ class TypingSession:
 
     def _fill_buffer(self) -> None:
         while len(self._words) <= self.current_index + self._lookahead:
-            self._words.append(next(self._word_source))
+            word = next(self._word_source, None)
+            if word is None:
+                return
+            self._words.append(word)

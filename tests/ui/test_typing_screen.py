@@ -2,7 +2,7 @@ import curses
 
 from show_typers.ghost import GhostReplay
 from show_typers.keystrokes import KeystrokeEvent, KeystrokeKind
-from show_typers.limits import TimeLimit
+from show_typers.limits import TimeLimit, WordLimit
 from show_typers.ui.typing_screen import TypingOutcome, handle_key, run_typing_screen
 
 
@@ -76,6 +76,24 @@ def test_run_typing_screen_finishes_session_when_limit_is_reached(make_terminal,
     assert outcome is TypingOutcome.FINISHED
     assert session.is_finished
     assert session.current_input == "o"
+
+
+def test_run_typing_screen_discards_key_read_after_limit_is_reached(make_terminal, make_session):
+    session = make_session("one")
+
+    outcome = run_typing_screen(make_terminal("o"), session, ReachedAfterChecks(1), "english")
+
+    assert outcome is TypingOutcome.FINISHED
+    assert session.current_input == ""
+
+
+def test_run_typing_screen_finishes_right_after_last_word_is_typed(make_terminal, make_session):
+    session = make_session("ab", "cd")
+
+    outcome = run_typing_screen(make_terminal("a", "b"), session, WordLimit(1), "english")
+
+    assert outcome is TypingOutcome.FINISHED
+    assert session.is_finished
 
 
 def test_run_typing_screen_returns_key_outcome(make_terminal, make_session):

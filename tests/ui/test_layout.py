@@ -1,4 +1,10 @@
-from show_typers.ui.layout import GhostState, overlay_ghost, visible_window, wrap_lines
+from show_typers.ui.layout import (
+    GhostState,
+    overlay_ghost,
+    scroll_start,
+    visible_window,
+    wrap_lines,
+)
 from show_typers.word_comparison import CharState, compare_word
 
 
@@ -61,3 +67,23 @@ def test_overlay_ghost_keeps_missed_and_extra_chars():
     cells = compare_word("ab", "a", committed=True) + [("x", CharState.EXTRA)]
 
     assert overlay_ghost(cells, "ab", "abx") == cells
+
+
+def test_scroll_start_keeps_start_while_selection_is_visible():
+    assert scroll_start(2, visible=3, count=10, selected=4) == 2
+
+
+def test_scroll_start_scrolls_up_to_selection():
+    assert scroll_start(5, visible=3, count=10, selected=1) == 1
+
+
+def test_scroll_start_scrolls_down_to_selection():
+    assert scroll_start(0, visible=3, count=10, selected=6) == 4
+
+
+def test_scroll_start_avoids_empty_space_at_the_end():
+    assert scroll_start(9, visible=3, count=10) == 7
+
+
+def test_scroll_start_is_zero_when_everything_fits():
+    assert scroll_start(4, visible=10, count=5) == 0

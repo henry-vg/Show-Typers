@@ -50,3 +50,13 @@ def visible_window(
     current_line = next((number for number, line in enumerate(lines) if current_index in line), 0)
     start = max(0, current_line - 1)
     return lines[start : start + line_count]
+
+
+def scroll_start(start: int, visible: int, count: int, selected: int | None = None) -> int:
+    """Primeiro item exibido de uma lista com espaço para `visible` itens. Mantém `start`, a
+    não ser que precise rolar para mostrar `selected` ou para não deixar sobra no fim."""
+    if selected is not None and selected < start:
+        start = selected
+    elif selected is not None and selected >= start + visible:
+        start = selected - visible + 1
+    return max(0, min(start, count - visible))

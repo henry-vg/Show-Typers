@@ -1,4 +1,6 @@
 import pytest
+
+from show_typers.session import TypingSession
 from show_typers.stats import (
     CharacterCounts,
     compute_stats,
@@ -112,3 +114,20 @@ def test_count_characters_uses_text_left_after_backspace(make_session):
     session.type_char("h")
 
     assert count_characters(session) == CharacterCounts(correct=1)
+
+
+def test_compute_stats_reports_elapsed_seconds(make_session, clock):
+    session = make_session("hello")
+    session.type_char("h")
+    clock.now = 12.5
+
+    assert compute_stats(session).elapsed_seconds == 12.5
+
+
+def test_count_characters_after_the_last_word_of_a_finite_stream(clock):
+    session = TypingSession(iter(["ab"]), clock=clock)
+    for char in "ax":
+        session.type_char(char)
+    session.submit_word()
+
+    assert count_characters(session) == CharacterCounts(correct=1, incorrect=1)

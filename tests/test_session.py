@@ -1,4 +1,5 @@
 from show_typers.keystrokes import KeystrokeEvent, KeystrokeKind
+from show_typers.session import TypingSession
 
 
 def type_text(session, text):
@@ -248,3 +249,15 @@ def test_ignored_keys_do_not_notify(make_session):
     session.type_char("t")
 
     assert [event.kind for event in events] == [KeystrokeKind.CHARACTER] * 3 + [KeystrokeKind.SPACE]
+
+
+def test_session_accepts_a_finite_word_stream(clock):
+    session = TypingSession(iter(["ab", "cd"]), clock=clock, lookahead=5)
+    for word in ("ab", "cd"):
+        for char in word:
+            session.type_char(char)
+        session.submit_word()
+
+    assert session.words == ["ab", "cd"]
+    assert session.current_word == ""
+    assert session.correct_chars == 6

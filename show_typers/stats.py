@@ -22,6 +22,7 @@ class SessionStats:
     raw_wpm: float
     accuracy: float
     characters: CharacterCounts
+    elapsed_seconds: float
 
 
 def words_per_minute(chars: int, elapsed_seconds: float) -> float:
@@ -43,6 +44,7 @@ def compute_stats(session: TypingSession) -> SessionStats:
         raw_wpm=words_per_minute(session.total_keystrokes, session.elapsed_seconds),
         accuracy=accuracy,
         characters=count_characters(session),
+        elapsed_seconds=session.elapsed_seconds,
     )
 
 
@@ -52,11 +54,9 @@ def count_characters(session: TypingSession) -> CharacterCounts:
     e os espaços não entram na contagem."""
     states = Counter(
         state
-        for index in range(session.current_index + 1)
+        for index, target in enumerate(session.words[: session.current_index + 1])
         for _, state in compare_word(
-            session.words[index],
-            session.typed_text(index),
-            committed=index < session.current_index,
+            target, session.typed_text(index), committed=index < session.current_index
         )
     )
     return CharacterCounts(
