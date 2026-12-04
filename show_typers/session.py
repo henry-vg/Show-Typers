@@ -118,6 +118,10 @@ class TypingSession:
         self._typed.backspace()
         self._notify(KeystrokeKind.BACKSPACE, "", False, self.current_index)
 
+    def start(self) -> None:
+        """Começa a contar o tempo agora, sem esperar a primeira tecla."""
+        self._start_if_needed()
+
     def finish(self) -> None:
         if self._finished_at is None:
             self._finished_at = self._clock()

@@ -1,6 +1,7 @@
 import curses
 
 ESCAPE = "\x1b"
+INTERRUPT = "\x03"
 TAB = "\t"
 SHIFT_TAB = curses.KEY_BTAB
 SPACE = " "

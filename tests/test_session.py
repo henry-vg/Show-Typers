@@ -35,6 +35,17 @@ def test_elapsed_counts_from_first_keystroke(make_session, clock):
     assert session.elapsed_seconds == 2.5
 
 
+def test_start_counts_elapsed_before_first_keystroke(make_session, clock):
+    session = make_session("one")
+    clock.now = 10
+    session.start()
+    clock.now = 13
+    session.type_char("o")
+
+    assert session.is_started
+    assert session.elapsed_seconds == 3
+
+
 def test_elapsed_freezes_when_finished(make_session, clock):
     session = make_session("one")
     session.type_char("o")

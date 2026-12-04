@@ -1,4 +1,5 @@
 import pytest
+
 from show_typers.ui.braille import BrailleCanvas, cell_of
 
 

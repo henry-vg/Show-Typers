@@ -2,7 +2,7 @@
 
 Teste de digitação no terminal, no estilo do monkeytype. Você escolhe o modo (por tempo ou por quantidade de palavras), um dicionário, as opções de texto (pontuação, números, símbolos, maiúsculas, diacríticos) e a duração ou a quantidade de palavras; as palavras aparecem na cor normal do terminal e ganham cor conforme você digita (verde para certo, vermelho para errado, vermelho sublinhado para o que foi pulado). WPM, raw e precisão são atualizados ao vivo; no final aparecem o resultado e um gráfico de WPM, raw e burst ao longo do tempo, com os erros de cada segundo marcados em vermelho.
 
-Usa apenas a biblioteca padrão (`curses`), então roda em Linux, macOS e WSL. No Windows nativo é preciso instalar `windows-curses`.
+O jogo local usa apenas a biblioteca padrão (`curses`), então roda em Linux, macOS e WSL. No Windows nativo é preciso instalar `windows-curses`. O servidor multiplayer (corridas via SSH) depende do `asyncssh`.
 
 ## Como rodar
 
@@ -24,8 +24,28 @@ Teclas:
 | Digitação   | `tab`              | recomeçar a mesma rodada (mesmas palavras e, se houver, o mesmo fantasma) |
 | Digitação   | `shift+tab`        | começar uma rodada nova, com palavras novas e sem fantasma |
 | Digitação   | `esc`              | voltar ao menu                               |
-| Resultado   | `←`/`→`, `enter`   | escolher entre repeat, next, menu e quit (sem atalhos de letra, para não capturar o que foi digitado após o fim do tempo) |
+| Resultado   | `←`/`→`, `enter`   | escolher entre repeat, next, menu e quit (sem atalhos de letra, para não capturar o que foi digitado após o fim do tempo); quit pede confirmação |
 | Resultado   | `tab` / `esc`      | atalhos para next / voltar ao menu           |
+
+## Multiplayer via SSH
+
+Um servidor aceita conexões SSH e cada jogador joga no próprio terminal, sem instalar nada:
+
+```bash
+make server    # ou: show-typers-server [--host ENDEREÇO] [--port 2222] [--host-key CAMINHO] [--words-dir CAMINHO]
+ssh -p 2222 ana@localhost    # em outro terminal; o usuário SSH é o nome do jogador
+```
+
+Qualquer um que alcance a porta entra, sem senha nem chave. A chave do servidor é gerada na primeira execução em `~/.config/show-typers/ssh_host_ed25519_key`. É preciso um terminal (o `ssh` normal pede um; `ssh -T` é recusado).
+
+Ao conectar, o jogador escolhe entre:
+
+- **create room**: escolhe modo, dicionário e opções como no jogo local e recebe um código de 4 dígitos. Quem cria a sala é o anfitrião; se ele sair, o jogador mais antigo assume.
+- **join room**: entra numa sala pelo código. Cada sala tem até 4 jogadores, e não dá para entrar durante uma corrida.
+- **solo**: o jogo local, completo.
+- **quit**: desconecta; como `esc` no lobby, pede confirmação.
+
+Na sala, `←`/`→` trocam a cor do jogador (as cores já usadas na sala são puladas). A cor é o fundo do nome dele nas listas e do cursor dele na tela dos outros. O anfitrião inicia a corrida com `enter`; depois de uma contagem de 3 segundos, todos correm o mesmo texto. Durante a corrida, cada um vê o cursor e o WPM dos adversários, e `esc` sai da sala. Ao terminar, a classificação é atualizada ao vivo enquanto os outros ainda correm: no modo tempo, por WPM; no modo palavras, por ordem de chegada; quem ainda corre aparece depois, por progresso. `enter` volta para a sala, onde o anfitrião pode iniciar outra corrida.
 
 O tempo só começa a contar na primeira tecla. O modo e as opções escolhidos na tela inicial são mantidos ao voltar para ela.
 
@@ -34,7 +54,7 @@ A tela inicial tem três seções, nesta ordem: MODE, OPTIONS e DICTIONARY. Modo
 - **time**: DURATION, com 15s, 30s, 45s, 60s ou custom (em segundos). A rodada termina quando o tempo acaba.
 - **words**: WORDS, com 10, 25, 50, 100 ou custom (em palavras). O texto tem só essa quantidade de palavras, e a rodada termina ao digitar corretamente a última palavra ou ao encerrá-la com espaço. Durante a rodada, o contador mostra as palavras concluídas (`07/25`).
 
-A tela inicial já vem com Portuguese selecionado (`DEFAULT_SOURCE_NAME` em `__main__.py`, comparado com o nome exibido na lista, sem diferenciar maiúsculas); se nenhum item tiver esse nome, a seleção começa no primeiro. A duração já vem em 30s e a quantidade de palavras em 25 (`DEFAULT_DURATION_SECONDS` e `DEFAULT_WORD_COUNT` em `ui/setup_menu.py`).
+A tela inicial já vem com Portuguese selecionado (`DEFAULT_SOURCE_NAME` em `catalog.py`, comparado com o nome exibido na lista, sem diferenciar maiúsculas); se nenhum item tiver esse nome, a seleção começa no primeiro. A duração já vem em 30s e a quantidade de palavras em 25 (`DEFAULT_DURATION_SECONDS` e `DEFAULT_WORD_COUNT` em `ui/setup_menu.py`).
 
 ## Dicionários
 
@@ -103,8 +123,12 @@ Durante a rodada, cada tecla é gravada como uma linha JSON (`KeystrokeEvent`) e
 
 ```
 show_typers/
-├── __main__.py        # entrypoint: argumentos, carga dos dicionários, locale e curses
+├── __main__.py        # entrypoint local: argumentos, locale e curses
+├── catalog.py         # load_catalog: dicionários + Random e a fonte que já vem selecionada
 ├── app.py             # orquestra o fluxo menu → teste → resultado
+├── ssh_server.py      # entrypoint do servidor: asyncssh, uma thread por jogador ligada a um AnsiTerminal
+├── race_app.py        # fluxo do jogador conectado (lobby → sala → corrida → classificação) e Seat
+├── race.py            # Room e RoomRegistry: regras e estado das salas, thread-safe; ranking
 ├── config.py          # TextOptions (toggles), WordSource (contrato de dicionário) e SessionConfig
 ├── source_groups.py   # group_sources: agrupa as fontes pelo group para a lista de dicionários
 ├── dictionaries.py    # DictionaryRepository: lê e valida words/*.json
@@ -127,31 +151,41 @@ show_typers/
 └── ui/
     ├── terminal.py      # Terminal (protocolo) e Palette: o contrato das telas
     ├── curses_terminal.py # CursesTerminal: implementação de Terminal, único módulo que conversa com o curses
+    ├── ansi_terminal.py # AnsiTerminal: implementação de Terminal em sequências ANSI, sem depender do transporte
+    ├── ansi_keys.py     # parse_keys: sequências de escape → as mesmas teclas do curses
     ├── keys.py          # constantes de teclas
     ├── layout.py        # funções puras: marcação do fantasma, quebra de linhas, janela visível
     ├── braille.py       # BrailleCanvas: pontos e linhas em caracteres braille
     ├── chart.py         # render_wpm_chart: timeline → células com estilo (função pura)
     ├── menu.py          # componentes genéricos: Selection, opções verticais/horizontais, campo numérico
     ├── setup_menu.py    # tela inicial (dicionários + toggles) e escolha da duração
-    ├── typing_screen.py # tela de digitação
-    └── results_screen.py
+    ├── typing_screen.py # tela de digitação (com fantasma e adversários opcionais)
+    ├── results_screen.py
+    ├── lobby_screen.py  # entrada do servidor: create room, join room, solo
+    ├── room_screen.py   # sala de espera: jogadores, cores e contagem regressiva
+    └── race_results_screen.py # classificação da corrida
 ```
 
-Direção das dependências: `ui` e `app` dependem do domínio; o domínio não conhece a UI nem o curses. As telas dependem do protocolo `Terminal`; `__main__.py` injeta o `CursesTerminal`, e os testes usam um terminal falso (`tests/conftest.py`).
+Direção das dependências: `ui` e `app` dependem do domínio; o domínio não conhece a UI nem o curses. As telas dependem do protocolo `Terminal`; `__main__.py` injeta o `CursesTerminal`, o servidor injeta um `AnsiTerminal` por jogador, e os testes usam um terminal falso (`tests/conftest.py`).
+
+No servidor, `ssh_server` → `race_app` → (telas, `race`, sessão). Cada conexão roda numa thread própria, com o mesmo código síncrono do jogo local: o `AnsiTerminal` recebe as teclas do canal SSH numa fila e devolve a tela como sequências ANSI, enviando só as linhas que mudaram. As threads compartilham as salas (`race.py`), que guardam o estado sob um lock e o expõem em snapshots imutáveis; o relógio é injetado, para testar contagem e largada sem esperar. As telas da corrida não conhecem `race.py`: recebem dados prontos (`RoomView`, `OpponentView`, `Standing`), que o `Seat` (`race_app.py`) monta a partir dos snapshots, e cada jogador publica o próprio progresso pelo `on_keystroke` da sessão. Todos geram o mesmo texto a partir de uma `seed` sorteada pela sala a cada corrida, passada ao `word_stream` da fonte.
 
 Cada dicionário é um `WordSource`: um `label`, um `group` opcional e um `word_stream(options)` que gera as palavras do teste. `group_sources` monta os itens da tela inicial a partir deles. `Dictionary` (os arquivos JSON) monta o iterador em `build_word_stream`: vocabulário preparado (`vocabulary.py`) → sorteio (`random_words`) → separação de entradas com espaço → números (`numerals.py`) → pontuação (`punctuation.py`), conforme as opções. `RandomCharacters` sorteia caracteres dos grupos habilitados pelas opções. A `TypingSession` só consome o iterador, sem saber de onde ele vem.
 
-As telas usam os papéis de cor de `Palette` (`ui/terminal.py`), nunca cores diretas: `text` para o conteúdo (palavras a digitar, opções do menu), `muted` para títulos, rótulos, unidades e dicas, `accent` para números, seleção e a linha de WPM, `correct`/`incorrect`/`missed` para o retorno da digitação, `secondary` para o raw no gráfico e `ghost*` para o fantasma.
+As telas usam os papéis de cor de `Palette` (`ui/terminal.py`), nunca cores diretas: `text` para o conteúdo (palavras a digitar, opções do menu), `muted` para títulos, rótulos, unidades e dicas, `accent` para números, seleção e a linha de WPM, `correct`/`incorrect`/`missed` para o retorno da digitação, `secondary` para o raw no gráfico, `ghost*` para o fantasma, `danger`/`danger_selected` para ações destrutivas e `players` para as cores dos jogadores numa corrida.
+
+Toda saída do programa pede confirmação: o `quit`, o `esc` na tela inicial e o `ctrl+c` em qualquer tela (`GuardedTerminal`, em `ui/guarded_terminal.py`, que intercepta a tecla; o `CursesTerminal` usa o modo raw para o `ctrl+c` chegar como tecla). Sair é a única ação destrutiva: as opções `quit` e a dica `esc quit` (`draw_quit_hint` em `ui/menu.py`) aparecem em vermelho brilhante, distinto do vermelho de erro (em terminais com menos de 16 cores, o vermelho comum em negrito) (`dangerous` em `draw_vertical_options`/`draw_horizontal_options`) e pedem confirmação (`confirm_quit` em `ui/menu.py`), em que só `enter` confirma e qualquer outra tecla cancela.
 
 ### Estendendo
 
 - **Novo modo de jogo** (ex.: citação inteira): adicionar o valor em `LimitMode`, criar uma classe em `limits.py` que implemente `SessionLimit` (`mode`, `label`, `restrict_words`, `is_reached`, `describe_progress`) e registrar em `LIMIT_CHOOSERS` (`ui/setup_menu.py`) o menu que escolhe o limite. O modo aparece sozinho na seção MODE; a tela de digitação e o cálculo de métricas não mudam.
 - **Nova opção de texto**: adicionar um campo `bool` em `TextOptions` (ele aparece automaticamente como toggle na tela inicial) e aplicá-lo em `prepare_vocabulary` ou `build_word_stream` e em `character_groups`, para o Random.
-- **Nova fonte de palavras** (ex.: citações, código): criar uma classe com `label`, `group` e `word_stream`, seguindo `WordSource`, e incluí-la na lista montada em `__main__.py`.
+- **Nova fonte de palavras** (ex.: citações, código): criar uma classe com `label`, `group` e `word_stream`, seguindo `WordSource`, e incluí-la na lista montada em `catalog.py`.
 - **Nova configuração por dicionário**: adicionar a chave no JSON, o campo em `Dictionary` e a validação em `dictionaries.py`.
 - **Nova métrica**: adicionar o campo em `SessionStats` (`stats.py`) e exibi-lo em `ui/results_screen.py`.
 - **Outro fantasma** (ex.: melhor rodada em vez da última): guardar outros eventos em `ghost_events` em `app.play`; a tela só depende de `GhostReplay`.
 - **Nova análise da rodada** (ex.: teclas mais erradas, consistência): derivar dos eventos de `KeystrokeLog.read()`, como faz `timeline.py`. Se precisar de um dado que ainda não é gravado, adicioná-lo em `KeystrokeEvent` e preenchê-lo em `TypingSession._notify`.
+- **Nova regra de sala** (ex.: anfitrião trocar a configuração): implementá-la em `Room` (`race.py`), sob o lock, expor o que a tela precisa no snapshot e traduzi-lo no `Seat`; a tela só recebe a view.
 - **Nova série no gráfico**: adicionar o campo em `TimelinePoint` e desenhá-lo em `ui/chart.py` com um novo `ChartStyle`.
 
 ## Desenvolvimento

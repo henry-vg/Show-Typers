@@ -10,7 +10,7 @@ from show_typers.timeline import TimelinePoint
 from show_typers.ui.chart import ChartStyle, render_wpm_chart
 from show_typers.ui.keys import ENTER_KEYS, ESCAPE, LEFT_KEYS, RIGHT_KEYS, TAB
 from show_typers.ui.layout import wrap_lines
-from show_typers.ui.menu import Selection, draw_horizontal_options
+from show_typers.ui.menu import Selection, confirm_quit, draw_horizontal_options
 from show_typers.ui.terminal import Palette, Terminal
 
 HINT = "←/→ select · enter confirm"
@@ -37,6 +37,7 @@ class ResultsAction(Enum):
 
 
 ACTIONS = tuple(ResultsAction)
+DANGEROUS_ACTIONS = frozenset({ACTIONS.index(ResultsAction.QUIT)})
 
 
 @dataclass(frozen=True)
@@ -64,12 +65,14 @@ def show_results(
         _draw(terminal, result, previous, timeline, config, selection.index)
         key = terminal.read_key()
         if key in ENTER_KEYS:
-            return ACTIONS[selection.index]
-        if key == TAB:
+            action = ACTIONS[selection.index]
+            if action is not ResultsAction.QUIT or confirm_quit(terminal):
+                return action
+        elif key == TAB:
             return ResultsAction.NEXT
-        if key == ESCAPE:
+        elif key == ESCAPE:
             return ResultsAction.MENU
-        if key in LEFT_KEYS:
+        elif key in LEFT_KEYS:
             selection.previous()
         elif key in RIGHT_KEYS:
             selection.next()
@@ -118,7 +121,7 @@ def _draw(
             chart_top + cell.row, chart_left + cell.column, cell.text, styles[cell.style]
         )
     action_labels = [action.name.lower() for action in ACTIONS]
-    draw_horizontal_options(terminal, actions_top, action_labels, selected)
+    draw_horizontal_options(terminal, actions_top, action_labels, selected, DANGEROUS_ACTIONS)
     terminal.write_centered(actions_top + 2, HINT, palette.muted)
     terminal.refresh()
 

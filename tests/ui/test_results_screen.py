@@ -54,13 +54,19 @@ def show(terminal, timeline=TIMELINE, config=CONFIG, previous=None):
         ([ENTER], ResultsAction.REPEAT),
         ([RIGHT, ENTER], ResultsAction.NEXT),
         ([RIGHT, RIGHT, ENTER], ResultsAction.MENU),
-        ([RIGHT, RIGHT, RIGHT, ENTER], ResultsAction.QUIT),
-        ([LEFT, ENTER], ResultsAction.QUIT),
-        ([LEFT, LEFT, RIGHT, ENTER], ResultsAction.QUIT),
+        ([RIGHT, RIGHT, RIGHT, ENTER, ENTER], ResultsAction.QUIT),
+        ([LEFT, ENTER, ENTER], ResultsAction.QUIT),
+        ([LEFT, LEFT, RIGHT, ENTER, ENTER], ResultsAction.QUIT),
     ],
 )
 def test_show_results_selects_action_with_arrows(make_terminal, keys, action):
     assert show(make_terminal(*keys)) is action
+
+
+def test_show_results_asks_before_quitting_and_stays_when_cancelled(make_terminal):
+    terminal = make_terminal(LEFT, ENTER, "x", RIGHT, ENTER)
+
+    assert show(terminal) is ResultsAction.REPEAT
 
 
 @pytest.mark.parametrize(
@@ -236,6 +242,8 @@ def test_show_results_draws_actions_with_selection(make_terminal):
     labels = ("repeat", "next", "menu", "quit")
     actions = [text for _, _, text, _ in terminal.writes if text[2:] in labels]
     assert actions == ["  repeat", "> next", "  menu", "  quit"]
+    quit_attr = next(attr for _, _, text, attr in terminal.writes if text == "  quit")
+    assert quit_attr == terminal.palette.danger
     assert len({y for y, _, text, _ in terminal.writes if text in actions}) == 1
 
 

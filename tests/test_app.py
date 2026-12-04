@@ -9,7 +9,7 @@ from show_typers.consistency import compute_consistency
 from show_typers.dictionaries import Dictionary
 from show_typers.keystroke_log import KeystrokeLog
 from show_typers.keystrokes import KeystrokeEvent, KeystrokeKind
-from show_typers.limits import TimeLimit, WordLimit
+from show_typers.limits import LimitMode, TimeLimit, WordLimit
 from show_typers.ui.results_screen import ResultsAction
 from show_typers.ui.typing_screen import TypingOutcome
 
@@ -35,11 +35,15 @@ def scripted(monkeypatch):
 
 
 def test_run_app_quits_when_setup_is_cancelled(make_terminal, log):
-    run_app(make_terminal(ESCAPE), WORD_SOURCES, log)
+    run_app(make_terminal(ESCAPE, ENTER), WORD_SOURCES, log)
+
+
+def test_run_app_stays_in_setup_when_quit_is_cancelled(make_terminal, log):
+    run_app(make_terminal(ESCAPE, "x", ESCAPE, ENTER), WORD_SOURCES, log)
 
 
 def test_run_app_returns_to_setup_after_test_is_aborted(make_terminal, log):
-    run_app(make_terminal(ENTER, ENTER, ESCAPE, ESCAPE), WORD_SOURCES, log)
+    run_app(make_terminal(ENTER, ENTER, ESCAPE, ESCAPE, ENTER), WORD_SOURCES, log)
 
 
 def test_run_app_quits_from_results(make_terminal, scripted, log):
@@ -63,26 +67,38 @@ def test_run_app_starts_setup_at_default_source(make_terminal, monkeypatch, log)
     assert [config.word_source.label for config in played] == ["Português"]
 
 
-def test_run_app_keeps_options_when_returning_to_menu(make_terminal, scripted, log):
+@pytest.fixture
+def setup_calls(monkeypatch):
+    """Registra o modo e as opções que o `run_app` entrega à tela inicial a cada vez."""
+    calls = []
+    choose_config = app.choose_config
+
+    def recording(terminal, word_sources, options, mode, default_source_index):
+        calls.append((options, mode))
+        return choose_config(terminal, word_sources, options, mode, default_source_index)
+
+    monkeypatch.setattr(app, "choose_config", recording)
+    return calls
+
+
+def test_run_app_keeps_options_when_returning_to_menu(make_terminal, scripted, log, setup_calls):
     scripted([TypingOutcome.ABORT], [])
     up_to_punctuation = [curses.KEY_UP] * 5
-    keys = [*up_to_punctuation, " ", *[curses.KEY_DOWN] * 5, ENTER, ENTER, ESCAPE]
-    terminal = make_terminal(*keys)
+    keys = [*up_to_punctuation, " ", *[curses.KEY_DOWN] * 5, ENTER, ENTER, ESCAPE, ENTER]
 
-    run_app(terminal, WORD_SOURCES, log)
+    run_app(make_terminal(*keys), WORD_SOURCES, log)
 
-    assert "[x] Punctuation" in terminal.text
+    assert [options.punctuation for options, _ in setup_calls] == [False, True]
 
 
-def test_run_app_keeps_mode_when_returning_to_menu(make_terminal, scripted, log):
+def test_run_app_keeps_mode_when_returning_to_menu(make_terminal, scripted, log, setup_calls):
     scripted([TypingOutcome.ABORT], [])
     up_to_words = [curses.KEY_UP] * 6
-    keys = [*up_to_words, ENTER, *[curses.KEY_DOWN] * 6, ENTER, ENTER, ESCAPE]
-    terminal = make_terminal(*keys)
+    keys = [*up_to_words, ENTER, *[curses.KEY_DOWN] * 6, ENTER, ENTER, ESCAPE, ENTER]
 
-    run_app(terminal, WORD_SOURCES, log)
+    run_app(make_terminal(*keys), WORD_SOURCES, log)
 
-    assert "(•) words" in terminal.text
+    assert [mode for _, mode in setup_calls] == [LimitMode.TIME, LimitMode.WORDS]
 
 
 def test_play_restricts_words_to_the_limit(make_terminal, monkeypatch, log):

@@ -12,6 +12,7 @@ from show_typers.round_result import RoundResult
 from show_typers.session import TypingSession
 from show_typers.stats import compute_stats
 from show_typers.timeline import build_timeline
+from show_typers.ui.menu import confirm_quit
 from show_typers.ui.results_screen import ResultsAction, show_results
 from show_typers.ui.setup_menu import choose_config
 from show_typers.ui.terminal import Terminal
@@ -37,9 +38,12 @@ def run_app(
 ) -> None:
     options = TextOptions()
     mode = LimitMode.TIME
-    while (
-        config := choose_config(terminal, word_sources, options, mode, default_source_index)
-    ) is not None:
+    while True:
+        config = choose_config(terminal, word_sources, options, mode, default_source_index)
+        if config is None:
+            if confirm_quit(terminal):
+                return
+            continue
         if play(terminal, config, keystroke_log) is ResultsAction.QUIT:
             return
         options = config.text_options

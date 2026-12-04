@@ -27,6 +27,9 @@ class FakeTerminal:
         ghost_error=7,
         ghost_caret=8,
         secondary=9,
+        danger=17,
+        danger_selected=18,
+        players=(11, 12, 13, 14, 15, 16),
     )
     size = (24, 80)
 

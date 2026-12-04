@@ -3,7 +3,13 @@ import curses
 from show_typers.ghost import GhostReplay
 from show_typers.keystrokes import KeystrokeEvent, KeystrokeKind
 from show_typers.limits import TimeLimit, WordLimit
-from show_typers.ui.typing_screen import TypingOutcome, handle_key, run_typing_screen
+from show_typers.ui.typing_screen import (
+    RACE_HINT,
+    OpponentView,
+    TypingOutcome,
+    handle_key,
+    run_typing_screen,
+)
 
 
 class ReachedAfterChecks:
@@ -30,6 +36,14 @@ def test_handle_key_tab_restarts(make_session):
 
 def test_handle_key_shift_tab_starts_new_round(make_session):
     assert handle_key(make_session("one"), curses.KEY_BTAB) is TypingOutcome.NEW
+
+
+def test_handle_key_ignores_tab_and_shift_tab_when_not_restartable(make_session):
+    session = make_session("one")
+
+    for key in ("\t", curses.KEY_BTAB):
+        assert handle_key(session, key, restartable=False) is None
+    assert handle_key(session, "\x1b", restartable=False) is TypingOutcome.ABORT
 
 
 def test_handle_key_types_printable_chars(make_session):
@@ -200,3 +214,68 @@ def test_run_typing_screen_draws_ghost_caret_after_word_end(make_terminal, make_
     [(caret_x, caret_char)] = written(terminal, terminal.palette.ghost_caret)
     first_x = next(x for _, x, text, _ in terminal.writes if text == "o")
     assert (caret_x, caret_char) == (first_x + 2, " ")
+
+
+def opponent(name="ana", color=2, current_index=0, input_length=0, wpm=0.0, finished=False):
+    return OpponentView(name, color, current_index, input_length, wpm, finished)
+
+
+def test_run_typing_screen_draws_opponent_carets_in_their_colors(make_terminal, make_session):
+    terminal = make_terminal("\x1b")
+    rivals = [opponent("ana", 2, 0, 1), opponent("bia", 4, 1, 5)]
+
+    run_typing_screen(
+        terminal, make_session("one", "two"), TimeLimit(15), "t", opponents=lambda: rivals
+    )
+
+    palette = terminal.palette
+    first_x = next(x for _, x, text, _ in terminal.writes if text == "o")
+    assert written(terminal, palette.players[2]) == [(first_x + 1, "n"), (2, " ana ")]
+    [(caret_x, caret_char), _] = written(terminal, palette.players[4])
+    assert (caret_x, caret_char) == (first_x + 4 + 3, " ")
+
+
+def test_run_typing_screen_lists_opponents_with_wpm_and_finish_mark(make_terminal, make_session):
+    terminal = make_terminal("\x1b")
+    rivals = [opponent("ana", 0, wpm=61.6, finished=True), opponent("bia", 1, wpm=40)]
+
+    run_typing_screen(terminal, make_session("one"), TimeLimit(15), "t", opponents=lambda: rivals)
+
+    palette = terminal.palette
+    row = next(y for y, _, text, _ in terminal.writes if text == " ana ")
+    assert [(text, attr) for y, _, text, attr in terminal.writes if y == row] == [
+        (" ana ", palette.players[0]),
+        (" 62", palette.accent),
+        (" wpm", palette.muted),
+        (" ✓", palette.correct),
+        (" bia ", palette.players[1]),
+        (" 40", palette.accent),
+        (" wpm", palette.muted),
+    ]
+
+
+def test_run_typing_screen_queries_opponents_every_frame(make_terminal, make_session):
+    terminal = make_terminal("o", None, "\x1b")
+    calls = []
+
+    run_typing_screen(
+        terminal,
+        make_session("one"),
+        TimeLimit(15),
+        "t",
+        opponents=lambda: calls.append(True) or [],
+    )
+
+    assert len(calls) == 3
+
+
+def test_run_typing_screen_shows_race_hint_when_not_restartable(make_terminal, make_session):
+    terminal = make_terminal("\t", "\x1b")
+
+    outcome = run_typing_screen(
+        terminal, make_session("one"), TimeLimit(15), "t", restartable=False
+    )
+
+    assert outcome is TypingOutcome.ABORT
+    assert RACE_HINT in terminal.text
+    assert "tab restart" not in terminal.text

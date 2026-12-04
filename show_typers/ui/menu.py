@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from show_typers.ui.keys import (
     BACKSPACE_KEYS,
@@ -17,6 +17,10 @@ APP_TITLE_LINES = (
 )
 OPTIONS_HINT = "↑/↓ select · enter confirm · esc back"
 PROMPT_HINT = "enter confirm · esc back"
+CONFIRM_HINT = "enter confirm · any other key cancels"
+QUIT_QUESTION = "quit show typers?"
+QUIT_HINT = "esc quit"
+HINT_SEPARATOR = " · "
 SELECTED_MARKER = "> "
 UNSELECTED_MARKER = "  "
 HORIZONTAL_GAP = "   "
@@ -68,6 +72,27 @@ def prompt_positive_int(terminal: Terminal, title: str, max_digits: int) -> int 
             digits += key
 
 
+def draw_quit_hint(terminal: Terminal, y: int, hint: str) -> None:
+    """Desenha `hint` centralizado, seguido da dica de sair em vermelho de perigo."""
+    _, width = terminal.size
+    palette = terminal.palette
+    prefix = hint + HINT_SEPARATOR
+    x = max(0, (width - len(prefix) - len(QUIT_HINT)) // 2)
+    terminal.write(y, x, prefix, palette.muted)
+    terminal.write(y, x + len(prefix), QUIT_HINT, palette.danger)
+
+
+def confirm(terminal: Terminal, question: str) -> bool:
+    """Pede confirmação para uma ação destrutiva: só `enter` confirma; qualquer outra tecla
+    cancela."""
+    _draw_confirmation(terminal, question)
+    return terminal.read_key() in ENTER_KEYS
+
+
+def confirm_quit(terminal: Terminal) -> bool:
+    return confirm(terminal, QUIT_QUESTION)
+
+
 def draw_app_title(terminal: Terminal, top: int) -> int:
     """Desenha o título como um bloco centralizado e retorna a linha seguinte a ele."""
     _, width = terminal.size
@@ -82,18 +107,33 @@ def option_width(labels: Sequence[str]) -> int:
 
 
 def draw_vertical_options(
-    terminal: Terminal, top: int, left: int, labels: Sequence[str], selected: int | None
+    terminal: Terminal,
+    top: int,
+    left: int,
+    labels: Sequence[str],
+    selected: int | None,
+    dangerous: Collection[int] = (),
 ) -> None:
-    for offset, label in enumerate(labels):
-        terminal.write(top + offset, left, *_render_option(terminal, label, offset == selected))
+    """Desenha as opções uma por linha. As de índice em `dangerous` usam as cores de
+    perigo."""
+    for index, label in enumerate(labels):
+        item = _render_option(terminal, label, index == selected, index in dangerous)
+        terminal.write(top + index, left, *item)
 
 
 def draw_horizontal_options(
-    terminal: Terminal, y: int, labels: Sequence[str], selected: int
+    terminal: Terminal,
+    y: int,
+    labels: Sequence[str],
+    selected: int,
+    dangerous: Collection[int] = (),
 ) -> None:
+    """Desenha as opções lado a lado, centralizadas. As de índice em `dangerous` usam as
+    cores de perigo."""
     _, width = terminal.size
     items = [
-        _render_option(terminal, label, index == selected) for index, label in enumerate(labels)
+        _render_option(terminal, label, index == selected, index in dangerous)
+        for index, label in enumerate(labels)
     ]
     total_width = sum(len(text) for text, _ in items) + len(HORIZONTAL_GAP) * (len(items) - 1)
     x = max(0, (width - total_width) // 2)
@@ -102,10 +142,25 @@ def draw_horizontal_options(
         x += len(text) + len(HORIZONTAL_GAP)
 
 
-def _render_option(terminal: Terminal, label: str, is_selected: bool) -> tuple[str, int]:
+def _render_option(
+    terminal: Terminal, label: str, is_selected: bool, is_dangerous: bool
+) -> tuple[str, int]:
+    palette = terminal.palette
     if is_selected:
-        return f"{SELECTED_MARKER}{label}", terminal.palette.accent
-    return f"{UNSELECTED_MARKER}{label}", terminal.palette.text
+        attr = palette.danger_selected if is_dangerous else palette.accent
+        return f"{SELECTED_MARKER}{label}", attr
+    return f"{UNSELECTED_MARKER}{label}", palette.danger if is_dangerous else palette.text
+
+
+def _draw_confirmation(terminal: Terminal, question: str) -> None:
+    height, _ = terminal.size
+    top = max(0, (height - len(APP_TITLE_LINES) - 4) // 2)
+
+    terminal.clear()
+    question_top = draw_app_title(terminal, top) + 1
+    terminal.write_centered(question_top, question, terminal.palette.danger)
+    terminal.write_centered(question_top + 2, CONFIRM_HINT, terminal.palette.muted)
+    terminal.refresh()
 
 
 def _draw_options(terminal: Terminal, title: str, options: Sequence[str], selected: int) -> None:

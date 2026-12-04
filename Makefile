@@ -1,4 +1,4 @@
-.PHONY: install run test lint format
+.PHONY: install run run-no-uv server test lint format
 
 install:
 	uv sync
@@ -8,6 +8,9 @@ run:
 
 run-no-uv:
 	@python3 -m show_typers
+
+server:
+	@uv run python -m show_typers.ssh_server
 
 test:
 	uv run pytest

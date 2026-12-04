@@ -3,10 +3,14 @@ import curses
 from show_typers.ui.menu import (
     APP_TITLE_LINES,
     HORIZONTAL_GAP,
+    QUIT_QUESTION,
     SELECTED_MARKER,
     Selection,
+    confirm,
+    confirm_quit,
     draw_app_title,
     draw_horizontal_options,
+    draw_quit_hint,
     draw_vertical_options,
     option_width,
     prompt_positive_int,
@@ -163,3 +167,54 @@ def test_select_option_draws_title_as_muted_heading(make_terminal):
         text == "DURATION" and attr == terminal.palette.muted
         for _, _, text, attr in terminal.writes
     )
+
+
+def test_draw_vertical_options_marks_dangerous_options(make_terminal):
+    terminal = make_terminal()
+
+    draw_vertical_options(terminal, 0, 0, ["a", "quit", "exit"], selected=1, dangerous={1, 2})
+
+    palette = terminal.palette
+    assert [attr for *_, attr in terminal.writes] == [
+        palette.text,
+        palette.danger_selected,
+        palette.danger,
+    ]
+
+
+def test_draw_horizontal_options_marks_dangerous_options(make_terminal):
+    terminal = make_terminal()
+
+    draw_horizontal_options(terminal, 0, ["a", "quit"], selected=0, dangerous={1})
+
+    palette = terminal.palette
+    assert [attr for *_, attr in terminal.writes] == [palette.accent, palette.danger]
+
+
+def test_confirm_accepts_only_enter(make_terminal):
+    assert confirm(make_terminal("\n"), "sure?")
+    assert not confirm(make_terminal("\x1b"), "sure?")
+    assert not confirm(make_terminal("y"), "sure?")
+
+
+def test_confirm_quit_asks_question_in_danger_color(make_terminal):
+    terminal = make_terminal("\n")
+
+    assert confirm_quit(terminal)
+
+    styled = [(text, attr) for _, _, text, attr in terminal.writes]
+    assert (QUIT_QUESTION, terminal.palette.danger) in styled
+
+
+def test_draw_quit_hint_ends_with_quit_in_danger_color(make_terminal):
+    terminal = make_terminal()
+
+    draw_quit_hint(terminal, 5, "enter confirm")
+
+    palette = terminal.palette
+    [(y1, x1, text1, attr1), (y2, x2, text2, attr2)] = terminal.writes
+    assert (text1, attr1) == ("enter confirm · ", palette.muted)
+    assert (text2, attr2) == ("esc quit", palette.danger)
+    assert (y1, y2) == (5, 5)
+    assert x2 == x1 + len(text1)
+    assert x1 == (terminal.size[1] - len(text1) - len(text2)) // 2

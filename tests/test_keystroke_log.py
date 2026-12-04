@@ -48,3 +48,12 @@ def test_clear_discards_previous_events(tmp_path):
 
 def test_read_returns_empty_when_file_does_not_exist(tmp_path):
     assert KeystrokeLog(tmp_path / "missing.jsonl").read() == []
+
+
+def test_temporary_log_lives_only_inside_the_block():
+    with KeystrokeLog.temporary() as log:
+        log.append(EVENTS[0])
+        assert log.read() == EVENTS[:1]
+        directory = log.path.parent
+
+    assert not directory.exists()
