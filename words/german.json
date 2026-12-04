@@ -1,5 +1,6 @@
 {
-    "label": "German",
+    "group": "German",
+    "label": "Default",
     "words": [
         "ab",
         "aber",

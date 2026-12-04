@@ -1,5 +1,6 @@
 {
-    "label": "French",
+    "group": "French",
+    "label": "Default",
     "words": [
         "a",
         "à",
