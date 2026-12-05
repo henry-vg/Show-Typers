@@ -1,24 +1,26 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import Enum, auto
 from itertools import chain
 
 from show_typers.config import SessionConfig, TextOptions, WordSource
-from show_typers.consistency import compute_consistency
 from show_typers.ghost import GhostReplay
 from show_typers.keystroke_log import KeystrokeLog
 from show_typers.keystrokes import KeystrokeEvent
 from show_typers.limits import LimitMode
-from show_typers.round_result import RoundResult
+from show_typers.round_result import RoundResult, measure_round
 from show_typers.session import TypingSession
-from show_typers.stats import compute_stats
-from show_typers.timeline import build_timeline
-from show_typers.ui.menu import confirm_quit
 from show_typers.ui.results_screen import ResultsAction, show_results
 from show_typers.ui.setup_menu import choose_config
 from show_typers.ui.terminal import Terminal
 from show_typers.ui.typing_screen import TypingOutcome, run_typing_screen
 
 REPEAT_TITLE_SUFFIX = " · vs previous round"
+
+
+class AppExit(Enum):
+    BACK = auto()
+    QUIT = auto()
 
 
 @dataclass(frozen=True)
@@ -35,17 +37,17 @@ def run_app(
     word_sources: Sequence[WordSource],
     keystroke_log: KeystrokeLog,
     default_source_index: int = 0,
-) -> None:
+) -> AppExit:
+    """Modo solo: configuração, rodadas e resultados, até o usuário voltar da configuração
+    ou sair do programa pelos resultados."""
     options = TextOptions()
     mode = LimitMode.TIME
     while True:
         config = choose_config(terminal, word_sources, options, mode, default_source_index)
         if config is None:
-            if confirm_quit(terminal):
-                return
-            continue
+            return AppExit.BACK
         if play(terminal, config, keystroke_log) is ResultsAction.QUIT:
-            return
+            return AppExit.QUIT
         options = config.text_options
         mode = config.limit.mode
 
@@ -83,8 +85,7 @@ def play(terminal: Terminal, config: SessionConfig, keystroke_log: KeystrokeLog)
             continue
 
         events = keystroke_log.read()
-        timeline = build_timeline(events, session.elapsed_seconds)
-        result = RoundResult(compute_stats(session), compute_consistency(events, timeline))
+        result, timeline = measure_round(session, events)
         previous_result = previous.result if previous is not None else None
         action = show_results(terminal, result, previous_result, timeline, config)
         if action is ResultsAction.REPEAT:

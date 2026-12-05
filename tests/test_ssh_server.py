@@ -6,10 +6,17 @@ import threading
 import asyncssh
 import pytest
 
-from show_typers.ssh_server import ERROR_EXIT_STATUS, NO_TERMINAL_MESSAGE, load_host_key, serve
+from show_typers.ssh_server import (
+    ERROR_EXIT_STATUS,
+    NO_TERMINAL_MESSAGE,
+    load_host_key,
+    serve,
+    serve_in_background,
+)
 
 TIMEOUT_SECONDS = 5
 HOST = "127.0.0.1"
+COMMAND = "create"
 
 
 @pytest.fixture
@@ -23,10 +30,9 @@ def run_with_server(run_player, host_key_path, client):
     async def scenario():
         server = await serve(run_player, HOST, 0, host_key_path)
         try:
-            return await asyncio.wait_for(client(server.get_port()), TIMEOUT_SECONDS)
+            return await asyncio.wait_for(client(server.port), TIMEOUT_SECONDS)
         finally:
-            server.close()
-            await server.wait_closed()
+            await asyncio.wait_for(server.close(), TIMEOUT_SECONDS)
 
     return asyncio.run(scenario())
 
@@ -49,9 +55,9 @@ async def read_until(stream, expected):
     return output
 
 
-def echo_player(terminal, name):
+def echo_player(terminal, name, command):
     height, width = terminal.size
-    terminal.write(0, 0, f"{name} {height}x{width}")
+    terminal.write(0, 0, f"{name} {command} {height}x{width}")
     terminal.refresh()
     while (key := terminal.read_key()) != "q":
         terminal.clear()
@@ -59,11 +65,13 @@ def echo_player(terminal, name):
         terminal.refresh()
 
 
-def test_session_runs_player_with_username_terminal_size_and_keys(host_key_path):
+def test_session_runs_player_with_username_command_terminal_size_and_keys(host_key_path):
     async def client(port):
         async with connect(port) as connection:
-            process = await connection.create_process(term_type="xterm", term_size=(80, 24))
-            await read_until(process.stdout, "ana 24x80")
+            process = await connection.create_process(
+                COMMAND, term_type="xterm", term_size=(80, 24)
+            )
+            await read_until(process.stdout, "ana create 24x80")
             process.stdin.write("x")
             await read_until(process.stdout, "key x")
             process.change_terminal_size(100, 30)
@@ -77,10 +85,19 @@ def test_session_runs_player_with_username_terminal_size_and_keys(host_key_path)
     assert "\x1b[?1049l" in result.stdout
 
 
+def test_session_without_command_is_refused(host_key_path):
+    async def client(port):
+        async with connect(port) as connection:
+            await connection.create_process(term_type="xterm", term_size=(80, 24))
+
+    with pytest.raises(asyncssh.ChannelOpenError):
+        run_with_server(echo_player, host_key_path, client)
+
+
 def test_session_without_terminal_is_refused(host_key_path):
     async def client(port):
         async with connect(port) as connection:
-            return await connection.run()
+            return await connection.run(COMMAND)
 
     result = run_with_server(echo_player, host_key_path, client)
 
@@ -89,12 +106,14 @@ def test_session_without_terminal_is_refused(host_key_path):
 
 
 def test_crashing_player_ends_session_with_error(host_key_path):
-    def crash(terminal, name):
+    def crash(terminal, name, command):
         raise RuntimeError("boom")
 
     async def client(port):
         async with connect(port) as connection:
-            process = await connection.create_process(term_type="xterm", term_size=(80, 24))
+            process = await connection.create_process(
+                COMMAND, term_type="xterm", term_size=(80, 24)
+            )
             return await process.wait()
 
     result = run_with_server(crash, host_key_path, client)
@@ -106,7 +125,7 @@ def test_crashing_player_ends_session_with_error(host_key_path):
 def test_leaving_unblocks_player(host_key_path, disconnect):
     finished = threading.Event()
 
-    def waiting_player(terminal, name):
+    def waiting_player(terminal, name, command):
         try:
             terminal.write(0, 0, "ready")
             terminal.refresh()
@@ -117,7 +136,9 @@ def test_leaving_unblocks_player(host_key_path, disconnect):
 
     async def client(port):
         async with connect(port) as connection:
-            process = await connection.create_process(term_type="xterm", term_size=(80, 24))
+            process = await connection.create_process(
+                COMMAND, term_type="xterm", term_size=(80, 24)
+            )
             await read_until(process.stdout, "ready")
             if disconnect == "interrupt":
                 process.stdin.write("\x03")
@@ -128,6 +149,59 @@ def test_leaving_unblocks_player(host_key_path, disconnect):
     run_with_server(waiting_player, host_key_path, client)
 
     assert finished.wait(TIMEOUT_SECONDS)
+
+
+def test_closing_server_drops_open_sessions(host_key_path):
+    finished = threading.Event()
+
+    def waiting_player(terminal, name, command):
+        try:
+            terminal.write(0, 0, "ready")
+            terminal.refresh()
+            terminal.read_key()
+        finally:
+            finished.set()
+
+    async def scenario():
+        server = await serve(waiting_player, HOST, 0, host_key_path)
+        async with connect(server.port) as connection:
+            process = await connection.create_process(
+                COMMAND, term_type="xterm", term_size=(80, 24)
+            )
+            await asyncio.wait_for(read_until(process.stdout, "ready"), TIMEOUT_SECONDS)
+            await asyncio.wait_for(server.close(), TIMEOUT_SECONDS)
+            await asyncio.wait_for(process.wait_closed(), TIMEOUT_SECONDS)
+            return process.exit_status
+
+    assert asyncio.run(scenario()) is None
+    assert finished.wait(TIMEOUT_SECONDS)
+
+
+def test_serve_in_background_accepts_connections_until_closed(host_key_path):
+    async def run_session(port):
+        async with connect(port) as connection:
+            process = await connection.create_process(
+                COMMAND, term_type="xterm", term_size=(80, 24)
+            )
+            await read_until(process.stdout, "ana create 24x80")
+            process.stdin.write("q")
+            return await process.wait()
+
+    with serve_in_background(echo_player, HOST, 0, host_key_path) as port:
+        result = asyncio.run(asyncio.wait_for(run_session(port), TIMEOUT_SECONDS))
+
+    assert result.exit_status == 0
+    with pytest.raises(OSError):
+        asyncio.run(asyncio.wait_for(run_session(port), TIMEOUT_SECONDS))
+
+
+def test_serve_in_background_reports_busy_port(host_key_path):
+    with (
+        serve_in_background(echo_player, HOST, 0, host_key_path) as port,
+        pytest.raises(OSError),
+        serve_in_background(echo_player, HOST, port, host_key_path),
+    ):
+        pass
 
 
 def test_load_host_key_generates_private_key_once(host_key_path):

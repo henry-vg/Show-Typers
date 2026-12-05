@@ -10,7 +10,6 @@ dependencies = [
 
 [project.scripts]
 show-typers = "show_typers.__main__:main"
-show-typers-server = "show_typers.ssh_server:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]

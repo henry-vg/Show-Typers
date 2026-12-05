@@ -6,10 +6,11 @@ import os
 import sys
 from pathlib import Path
 
-from show_typers.app import run_app
-from show_typers.catalog import DEFAULT_WORDS_DIR, load_catalog
+from show_typers.catalog import DEFAULT_WORDS_DIR, Catalog, load_catalog
 from show_typers.dictionaries import DictionaryError
 from show_typers.keystroke_log import KeystrokeLog
+from show_typers.launcher import run_launcher
+from show_typers.multiplayer import SshMultiplayer
 from show_typers.ui.curses_terminal import CursesTerminal
 from show_typers.ui.guarded_terminal import GuardedTerminal, QuitRequested
 
@@ -34,14 +35,13 @@ def main() -> None:
     os.environ.setdefault("ESCDELAY", ESCAPE_DELAY_MS)
     locale.setlocale(locale.LC_ALL, "")
     with KeystrokeLog.temporary() as keystroke_log, contextlib.suppress(QuitRequested):
-        curses.wrapper(
-            lambda stdscr: run_app(
-                GuardedTerminal(CursesTerminal(stdscr)),
-                catalog.word_sources,
-                keystroke_log,
-                catalog.default_index,
-            )
-        )
+        curses.wrapper(_run, catalog, keystroke_log)
+
+
+def _run(stdscr: curses.window, catalog: Catalog, keystroke_log: KeystrokeLog) -> None:
+    terminal = CursesTerminal(stdscr)
+    multiplayer = SshMultiplayer(catalog, terminal.suspended)
+    run_launcher(GuardedTerminal(terminal), catalog, keystroke_log, multiplayer)
 
 
 if __name__ == "__main__":

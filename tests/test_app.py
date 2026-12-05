@@ -3,7 +3,7 @@ import curses
 import pytest
 
 from show_typers import app
-from show_typers.app import play, run_app
+from show_typers.app import AppExit, play, run_app
 from show_typers.config import SessionConfig, TextOptions
 from show_typers.consistency import compute_consistency
 from show_typers.dictionaries import Dictionary
@@ -34,22 +34,18 @@ def scripted(monkeypatch):
     return script
 
 
-def test_run_app_quits_when_setup_is_cancelled(make_terminal, log):
-    run_app(make_terminal(ESCAPE, ENTER), WORD_SOURCES, log)
-
-
-def test_run_app_stays_in_setup_when_quit_is_cancelled(make_terminal, log):
-    run_app(make_terminal(ESCAPE, "x", ESCAPE, ENTER), WORD_SOURCES, log)
+def test_run_app_goes_back_when_setup_is_cancelled(make_terminal, log):
+    assert run_app(make_terminal(ESCAPE), WORD_SOURCES, log) is AppExit.BACK
 
 
 def test_run_app_returns_to_setup_after_test_is_aborted(make_terminal, log):
-    run_app(make_terminal(ENTER, ENTER, ESCAPE, ESCAPE, ENTER), WORD_SOURCES, log)
+    assert run_app(make_terminal(ENTER, ENTER, ESCAPE, ESCAPE), WORD_SOURCES, log) is AppExit.BACK
 
 
 def test_run_app_quits_from_results(make_terminal, scripted, log):
     scripted([TypingOutcome.FINISHED], [ResultsAction.QUIT])
 
-    run_app(make_terminal(ENTER, ENTER), WORD_SOURCES, log)
+    assert run_app(make_terminal(ENTER, ENTER), WORD_SOURCES, log) is AppExit.QUIT
 
 
 def test_run_app_starts_setup_at_default_source(make_terminal, monkeypatch, log):
@@ -84,7 +80,7 @@ def setup_calls(monkeypatch):
 def test_run_app_keeps_options_when_returning_to_menu(make_terminal, scripted, log, setup_calls):
     scripted([TypingOutcome.ABORT], [])
     up_to_punctuation = [curses.KEY_UP] * 5
-    keys = [*up_to_punctuation, " ", *[curses.KEY_DOWN] * 5, ENTER, ENTER, ESCAPE, ENTER]
+    keys = [*up_to_punctuation, " ", *[curses.KEY_DOWN] * 5, ENTER, ENTER, ESCAPE]
 
     run_app(make_terminal(*keys), WORD_SOURCES, log)
 
@@ -94,7 +90,7 @@ def test_run_app_keeps_options_when_returning_to_menu(make_terminal, scripted, l
 def test_run_app_keeps_mode_when_returning_to_menu(make_terminal, scripted, log, setup_calls):
     scripted([TypingOutcome.ABORT], [])
     up_to_words = [curses.KEY_UP] * 6
-    keys = [*up_to_words, ENTER, *[curses.KEY_DOWN] * 6, ENTER, ENTER, ESCAPE, ENTER]
+    keys = [*up_to_words, ENTER, *[curses.KEY_DOWN] * 6, ENTER, ENTER, ESCAPE]
 
     run_app(make_terminal(*keys), WORD_SOURCES, log)
 

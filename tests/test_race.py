@@ -3,8 +3,9 @@ import random
 import pytest
 
 from show_typers.config import SessionConfig, TextOptions
+from show_typers.consistency import Consistency
 from show_typers.dictionaries import Dictionary
-from show_typers.limits import LimitMode, TimeLimit
+from show_typers.limits import TimeLimit
 from show_typers.race import (
     COUNTDOWN_SECONDS,
     DEFAULT_PLAYER_NAME,
@@ -23,6 +24,7 @@ from show_typers.race import (
     clean_name,
     ranking,
 )
+from show_typers.round_result import RoundResult
 from show_typers.stats import CharacterCounts, SessionStats
 
 CONFIG = SessionConfig(
@@ -30,8 +32,9 @@ CONFIG = SessionConfig(
 )
 
 
-def stats(wpm=60.0, elapsed_seconds=15.0):
-    return SessionStats(wpm, wpm, 100.0, CharacterCounts(), elapsed_seconds)
+def result(wpm=60.0, elapsed_seconds=15.0):
+    stats = SessionStats(wpm, wpm, 100.0, CharacterCounts(), elapsed_seconds)
+    return RoundResult(stats, Consistency(80.0, 70.0))
 
 
 @pytest.fixture
@@ -171,7 +174,7 @@ def test_each_race_draws_a_new_seed(clock, room_with_host):
     room, host = room_with_host
     room.start(host)
     first_seed = room.snapshot().seed
-    room.finish(host, stats())
+    room.finish(host, result())
 
     room.start(host)
 
@@ -184,31 +187,60 @@ def test_race_ends_when_every_racer_finishes(registry, clock, room_with_host):
     room.start(host)
     clock.now += COUNTDOWN_SECONDS
 
-    room.finish(host, stats())
+    room.finish(host, result())
     assert room.snapshot().state is RoomState.RACING
-    room.finish(guest, stats())
+    room.finish(guest, result())
 
     snapshot = room.snapshot()
     assert snapshot.state is RoomState.WAITING
-    assert snapshot.player(guest).result == stats()
+    assert snapshot.player(guest).result == result()
 
 
 def test_race_ends_when_last_unfinished_racer_leaves(registry, clock, room_with_host):
     room, host = room_with_host
     _, guest = registry.join(room.code, "bruno")
     room.start(host)
-    room.finish(host, stats())
+    room.finish(host, result())
 
     registry.leave(room, guest)
 
     assert room.snapshot().state is RoomState.WAITING
 
 
+def test_host_configures_room_between_races(room_with_host):
+    room, host = room_with_host
+    config = SessionConfig(
+        word_source=Dictionary("English", ("tree",)),
+        limit=TimeLimit(60),
+        text_options=TextOptions(),
+    )
+
+    room.configure(host, config)
+
+    assert room.snapshot().config == config
+
+
+def test_only_host_configures_room(registry, room_with_host):
+    room, _ = room_with_host
+    _, guest = registry.join(room.code, "bruno")
+
+    with pytest.raises(NotHostError):
+        room.configure(guest, CONFIG)
+
+
+def test_configure_rejects_race_in_progress(room_with_host):
+    room, host = room_with_host
+    room.start(host)
+
+    with pytest.raises(RaceInProgressError):
+        room.configure(host, CONFIG)
+
+
 def test_start_resets_progress_and_results(room_with_host):
     room, host = room_with_host
     room.start(host)
     room.report_progress(host, Progress(3, 2, 50.0))
-    room.finish(host, stats())
+    room.finish(host, result())
 
     room.start(host)
 
@@ -219,7 +251,7 @@ def test_start_resets_progress_and_results(room_with_host):
 def test_player_joining_after_race_is_not_a_racer(registry, room_with_host):
     room, host = room_with_host
     room.start(host)
-    room.finish(host, stats())
+    room.finish(host, result())
 
     _, late = registry.join(room.code, "late")
 
@@ -255,26 +287,31 @@ def player(name, result=None, progress=NO_PROGRESS):
     return PlayerSnapshot(0, name, 0, False, True, progress, result)
 
 
-def test_ranking_orders_finished_racers_by_wpm_in_time_mode():
-    racers = [player("slow", stats(wpm=40)), player("fast", stats(wpm=80))]
+@pytest.mark.parametrize(
+    ("snapshot", "wpm"),
+    [
+        (player("done", result(wpm=80), Progress(3, 1, 40.0)), 80),
+        (player("running", progress=Progress(3, 1, 40.0)), 40.0),
+    ],
+)
+def test_player_snapshot_wpm_is_final_once_finished_else_partial(snapshot, wpm):
+    assert snapshot.wpm == wpm
 
-    assert [p.name for p in ranking(racers, LimitMode.TIME)] == ["fast", "slow"]
 
-
-def test_ranking_orders_finished_racers_by_time_in_words_mode():
+def test_ranking_orders_finished_racers_by_wpm():
     racers = [
-        player("fast-wpm", stats(wpm=90, elapsed_seconds=20)),
-        player("first", stats(wpm=60, elapsed_seconds=12)),
+        player("slow", result(wpm=40, elapsed_seconds=12)),
+        player("fast", result(wpm=80, elapsed_seconds=20)),
     ]
 
-    assert [p.name for p in ranking(racers, LimitMode.WORDS)] == ["first", "fast-wpm"]
+    assert [p.name for p in ranking(racers)] == ["fast", "slow"]
 
 
 def test_ranking_puts_running_racers_last_by_progress():
     racers = [
         player("behind", progress=Progress(2, 0)),
-        player("done", stats()),
+        player("done", result()),
         player("ahead", progress=Progress(2, 3)),
     ]
 
-    assert [p.name for p in ranking(racers, LimitMode.TIME)] == ["done", "ahead", "behind"]
+    assert [p.name for p in ranking(racers)] == ["done", "ahead", "behind"]

@@ -5,12 +5,12 @@ from enum import Enum, auto
 from show_typers.config import SessionConfig
 from show_typers.limits import LimitMode
 from show_typers.round_result import RoundResult
-from show_typers.stats import CharacterCounts
 from show_typers.timeline import TimelinePoint
 from show_typers.ui.chart import ChartStyle, render_wpm_chart
 from show_typers.ui.keys import ENTER_KEYS, ESCAPE, LEFT_KEYS, RIGHT_KEYS, TAB
 from show_typers.ui.layout import wrap_lines
 from show_typers.ui.menu import Selection, confirm_quit, draw_horizontal_options
+from show_typers.ui.metrics import metrics_for
 from show_typers.ui.terminal import Palette, Terminal
 
 HINT = "←/→ select · enter confirm"
@@ -140,19 +140,7 @@ def _stat_columns(
 
 
 def _stat_values(result: RoundResult, mode: LimitMode) -> list[tuple[str, str]]:
-    """Rótulo e valor de cada métrica. O tempo gasto só aparece no modo por palavras, porque
-    no modo por tempo a duração já está no título."""
-    stats, consistency = result.stats, result.consistency
-    values = [
-        ("words per minute", f"{stats.wpm:.1f}"),
-        ("raw", f"{stats.raw_wpm:.1f}"),
-        ("accuracy", f"{stats.accuracy:.1f}%"),
-        ("consistency", f"{consistency.burst:.1f}% (key {consistency.key:.1f}%)"),
-        ("correct/incorrect/extra/missed", _format_characters(stats.characters)),
-    ]
-    if mode is LimitMode.WORDS:
-        values.append(("time", f"{stats.elapsed_seconds:.1f}s"))
-    return values
+    return [(metric.label, metric.format(result)) for metric in metrics_for(mode)]
 
 
 def _draw_stat_line(terminal: Terminal, columns: Sequence[_StatColumn], y: int) -> None:
@@ -167,10 +155,6 @@ def _draw_stat_line(terminal: Terminal, columns: Sequence[_StatColumn], y: int) 
         if column.previous is not None:
             terminal.write(y + 2, x, column.previous.center(column.width), palette.muted)
         x += column.width + STATS_COLUMN_GAP
-
-
-def _format_characters(characters: CharacterCounts) -> str:
-    return f"{characters.correct}/{characters.incorrect}/{characters.extra}/{characters.missed}"
 
 
 def _chart_styles(palette: Palette) -> dict[ChartStyle, int]:

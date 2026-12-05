@@ -1,5 +1,6 @@
 import contextlib
 import curses
+from collections.abc import Iterator
 
 from show_typers.ui.terminal import BLOCKING, Key, Palette
 
@@ -57,6 +58,19 @@ class CursesTerminal:
             return self._stdscr.get_wch()
         except curses.error:
             return None
+
+    @contextlib.contextmanager
+    def suspended(self) -> Iterator[None]:
+        """Devolve o terminal ao modo normal enquanto o contexto estiver aberto, para outro
+        programa usá-lo, e redesenha a tela inteira ao retomar."""
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            yield
+        finally:
+            curses.reset_prog_mode()
+            self._stdscr.clear()
+            self._stdscr.refresh()
 
 
 def _init_palette() -> Palette:

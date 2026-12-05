@@ -8,7 +8,7 @@ from show_typers.ui.keys import (
     ESCAPE,
     UP_KEYS,
 )
-from show_typers.ui.terminal import Terminal
+from show_typers.ui.terminal import Key, Terminal
 
 APP_TITLE_LINES = (
     "╔═╗ ╦ ╦ ╔═╗ ╦ ╦   ═╦═ ╦ ╦ ╔═╗ ╔═╗ ╦═╗ ╔═╗",
@@ -16,10 +16,14 @@ APP_TITLE_LINES = (
     "╚═╝ ╩ ╩ ╚═╝ ╚╩╝    ╩   ╩  ╩   ╚═╝ ╩╚═ ╚═╝",
 )
 OPTIONS_HINT = "↑/↓ select · enter confirm · esc back"
+QUITTABLE_OPTIONS_HINT = "↑/↓ select · enter confirm"
 PROMPT_HINT = "enter confirm · esc back"
 CONFIRM_HINT = "enter confirm · any other key cancels"
+NOTICE_HINT = "press any key"
 QUIT_QUESTION = "quit show typers?"
 QUIT_HINT = "esc quit"
+LEAVE_QUESTION = "leave the room?"
+LEAVE_HINT = "esc leave"
 HINT_SEPARATOR = " · "
 SELECTED_MARKER = "> "
 UNSELECTED_MARKER = "  "
@@ -41,15 +45,22 @@ class Selection:
 
 
 def select_option(
-    terminal: Terminal, title: str, options: Sequence[str], initial: int = 0
+    terminal: Terminal,
+    title: str,
+    options: Sequence[str],
+    initial: int = 0,
+    *,
+    escape_quits: bool = False,
 ) -> int | None:
+    """Menu de opções. `esc` retorna None: com `escape_quits`, só depois de o usuário
+    confirmar que quer sair do programa."""
     selection = Selection(len(options), initial)
     while True:
-        _draw_options(terminal, title, options, selection.index)
+        _draw_options(terminal, title, options, selection.index, escape_quits)
         key = terminal.read_key()
         if key in ENTER_KEYS:
             return selection.index
-        if key == ESCAPE:
+        if key == ESCAPE and (not escape_quits or confirm_quit(terminal)):
             return None
         if key in UP_KEYS:
             selection.previous()
@@ -72,25 +83,44 @@ def prompt_positive_int(terminal: Terminal, title: str, max_digits: int) -> int 
             digits += key
 
 
+def show_notice(terminal: Terminal, message: str) -> None:
+    """Mostra `message` em destaque de erro até o usuário apertar uma tecla."""
+    _draw_message(terminal, message, terminal.palette.incorrect, NOTICE_HINT)
+    terminal.read_key()
+
+
 def draw_quit_hint(terminal: Terminal, y: int, hint: str) -> None:
-    """Desenha `hint` centralizado, seguido da dica de sair em vermelho de perigo."""
+    draw_danger_hint(terminal, y, hint, QUIT_HINT)
+
+
+def draw_leave_hint(terminal: Terminal, y: int, hint: str) -> None:
+    draw_danger_hint(terminal, y, hint, LEAVE_HINT)
+
+
+def draw_danger_hint(terminal: Terminal, y: int, hint: str, danger_hint: str) -> None:
+    """Desenha `hint` centralizado, seguido de `danger_hint` (a dica de uma ação destrutiva)
+    em vermelho de perigo."""
     _, width = terminal.size
     palette = terminal.palette
-    prefix = hint + HINT_SEPARATOR
-    x = max(0, (width - len(prefix) - len(QUIT_HINT)) // 2)
+    prefix = hint + HINT_SEPARATOR if hint else ""
+    x = max(0, (width - len(prefix) - len(danger_hint)) // 2)
     terminal.write(y, x, prefix, palette.muted)
-    terminal.write(y, x + len(prefix), QUIT_HINT, palette.danger)
+    terminal.write(y, x + len(prefix), danger_hint, palette.danger)
 
 
 def confirm(terminal: Terminal, question: str) -> bool:
     """Pede confirmação para uma ação destrutiva: só `enter` confirma; qualquer outra tecla
     cancela."""
-    _draw_confirmation(terminal, question)
+    _draw_message(terminal, question, terminal.palette.danger, CONFIRM_HINT)
     return terminal.read_key() in ENTER_KEYS
 
 
 def confirm_quit(terminal: Terminal) -> bool:
     return confirm(terminal, QUIT_QUESTION)
+
+
+def confirm_leave(terminal: Terminal) -> bool:
+    return confirm(terminal, LEAVE_QUESTION)
 
 
 def draw_app_title(terminal: Terminal, top: int) -> int:
@@ -112,12 +142,9 @@ def draw_vertical_options(
     left: int,
     labels: Sequence[str],
     selected: int | None,
-    dangerous: Collection[int] = (),
 ) -> None:
-    """Desenha as opções uma por linha. As de índice em `dangerous` usam as cores de
-    perigo."""
     for index, label in enumerate(labels):
-        item = _render_option(terminal, label, index == selected, index in dangerous)
+        item = _render_option(terminal, label, index == selected, is_dangerous=False)
         terminal.write(top + index, left, *item)
 
 
@@ -152,18 +179,33 @@ def _render_option(
     return f"{UNSELECTED_MARKER}{label}", palette.danger if is_dangerous else palette.text
 
 
-def _draw_confirmation(terminal: Terminal, question: str) -> None:
+def player_label(name: str) -> str:
+    """Nome do jogador com uma margem de cada lado, para o fundo da cor dele."""
+    return f" {name} "
+
+
+def is_printable(key: Key) -> bool:
+    return isinstance(key, str) and key.isprintable()
+
+
+def _draw_message(terminal: Terminal, message: str, attr: int, hint: str) -> None:
     height, _ = terminal.size
     top = max(0, (height - len(APP_TITLE_LINES) - 4) // 2)
 
     terminal.clear()
-    question_top = draw_app_title(terminal, top) + 1
-    terminal.write_centered(question_top, question, terminal.palette.danger)
-    terminal.write_centered(question_top + 2, CONFIRM_HINT, terminal.palette.muted)
+    message_top = draw_app_title(terminal, top) + 1
+    terminal.write_centered(message_top, message, attr)
+    terminal.write_centered(message_top + 2, hint, terminal.palette.muted)
     terminal.refresh()
 
 
-def _draw_options(terminal: Terminal, title: str, options: Sequence[str], selected: int) -> None:
+def _draw_options(
+    terminal: Terminal,
+    title: str,
+    options: Sequence[str],
+    selected: int,
+    escape_quits: bool,
+) -> None:
     height, width = terminal.size
     palette = terminal.palette
     left = max(0, (width - option_width([title, *options])) // 2)
@@ -174,7 +216,11 @@ def _draw_options(terminal: Terminal, title: str, options: Sequence[str], select
     title_top = draw_app_title(terminal, top) + 1
     terminal.write(title_top, left, title, palette.muted)
     draw_vertical_options(terminal, title_top + 1, left, options, selected)
-    terminal.write_centered(title_top + 2 + len(options), OPTIONS_HINT, palette.muted)
+    hint_top = title_top + 2 + len(options)
+    if escape_quits:
+        draw_quit_hint(terminal, hint_top, QUITTABLE_OPTIONS_HINT)
+    else:
+        terminal.write_centered(hint_top, OPTIONS_HINT, palette.muted)
     terminal.refresh()
 
 

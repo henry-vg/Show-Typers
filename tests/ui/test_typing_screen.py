@@ -3,8 +3,8 @@ import curses
 from show_typers.ghost import GhostReplay
 from show_typers.keystrokes import KeystrokeEvent, KeystrokeKind
 from show_typers.limits import TimeLimit, WordLimit
+from show_typers.ui.menu import LEAVE_HINT
 from show_typers.ui.typing_screen import (
-    RACE_HINT,
     OpponentView,
     TypingOutcome,
     handle_key,
@@ -269,13 +269,40 @@ def test_run_typing_screen_queries_opponents_every_frame(make_terminal, make_ses
     assert len(calls) == 3
 
 
-def test_run_typing_screen_shows_race_hint_when_not_restartable(make_terminal, make_session):
-    terminal = make_terminal("\t", "\x1b")
+def test_run_typing_screen_shows_leave_hint_when_not_restartable(make_terminal, make_session):
+    terminal = make_terminal("\t", "\x1b", "\n")
 
     outcome = run_typing_screen(
         terminal, make_session("one"), TimeLimit(15), "t", restartable=False
     )
 
     assert outcome is TypingOutcome.ABORT
-    assert RACE_HINT in terminal.text
     assert "tab restart" not in terminal.text
+
+
+def test_run_typing_screen_draws_leave_hint_in_danger(make_terminal, make_session):
+    terminal = make_terminal("o", "n", "e")
+
+    run_typing_screen(terminal, make_session("one"), WordLimit(1), "t", restartable=False)
+
+    styled = [(text, attr) for *_, text, attr in terminal.writes]
+    assert (LEAVE_HINT, terminal.palette.danger) in styled
+
+
+def test_run_typing_screen_keeps_racing_when_leaving_is_cancelled(make_terminal, make_session):
+    session = make_session("one")
+    terminal = make_terminal("\x1b", "x", "o", "\x1b", "\n")
+
+    run_typing_screen(terminal, session, TimeLimit(15), "t", restartable=False)
+
+    assert session.current_input == "o"
+
+
+def test_run_typing_screen_aborts_without_confirmation_when_restartable(
+    make_terminal, make_session
+):
+    terminal = make_terminal("\x1b")
+
+    assert (
+        run_typing_screen(terminal, make_session("one"), TimeLimit(15), "t") is TypingOutcome.ABORT
+    )

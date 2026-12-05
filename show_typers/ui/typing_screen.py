@@ -8,6 +8,7 @@ from show_typers.session import TypingSession
 from show_typers.stats import compute_stats
 from show_typers.ui.keys import BACKSPACE_KEYS, ESCAPE, SHIFT_TAB, SPACE, TAB
 from show_typers.ui.layout import Cell, GhostState, overlay_ghost, visible_window, wrap_lines
+from show_typers.ui.menu import LEAVE_HINT, confirm_leave, is_printable, player_label
 from show_typers.ui.terminal import Key, Palette, Terminal
 from show_typers.word_comparison import CharState, compare_word
 
@@ -18,7 +19,6 @@ TICK_MS = 50
 WPM_FIELD = "5.1f"
 ACCURACY_FIELD = "5.1f"
 HINT = "tab restart · shift+tab new · esc menu"
-RACE_HINT = "esc leave"
 FINISHED_MARK = " ✓"
 STATS_GAP = "   "
 
@@ -59,9 +59,11 @@ def run_typing_screen(
 
     Com `ghost`, a rodada anterior é reproduzida no mesmo ritmo, a partir da primeira
     tecla. Com `opponents`, consultado a cada quadro, o cursor e o desempenho de cada
-    adversário aparecem na cor dele. Sem `restartable`, tab e shift+tab não fazem nada.
+    adversário aparecem na cor dele. Sem `restartable`, tab e shift+tab não fazem nada, e
+    sair (da corrida) pede confirmação.
     """
-    hint = HINT if restartable else RACE_HINT
+    palette = terminal.palette
+    hint = (HINT, palette.muted) if restartable else (LEAVE_HINT, palette.danger)
     while True:
         if limit.is_reached(session):
             session.finish()
@@ -74,6 +76,8 @@ def run_typing_screen(
         if key is None or limit.is_reached(session):
             continue
         outcome = handle_key(session, key, restartable)
+        if outcome is TypingOutcome.ABORT and not restartable and not confirm_leave(terminal):
+            continue
         if outcome is not None:
             return outcome
 
@@ -89,7 +93,7 @@ def handle_key(session: TypingSession, key: Key, restartable: bool = True) -> Ty
         session.backspace()
     elif key == SPACE:
         session.submit_word()
-    elif isinstance(key, str) and key.isprintable():
+    elif is_printable(key):
         session.type_char(key)
     return None
 
@@ -99,7 +103,7 @@ def _draw(
     session: TypingSession,
     limit: SessionLimit,
     title: str,
-    hint: str,
+    hint: tuple[str, int],
     ghost: GhostReplay | None,
     opponents: Sequence[OpponentView],
 ) -> None:
@@ -124,7 +128,7 @@ def _draw(
     if opponents:
         _draw_opponents(terminal, hint_y, left, opponents)
         hint_y += 2
-    terminal.write(hint_y, left, hint, palette.muted)
+    terminal.write(hint_y, left, *hint)
     terminal.refresh(cursor)
 
 
@@ -147,7 +151,7 @@ def _draw_opponents(terminal: Terminal, y: int, x: int, opponents: Sequence[Oppo
     palette = terminal.palette
     for opponent in opponents:
         segments = [
-            (f" {opponent.name} ", palette.players[opponent.color]),
+            (player_label(opponent.name), palette.players[opponent.color]),
             (f" {opponent.wpm:.0f}", palette.accent),
             (" wpm", palette.muted),
         ]

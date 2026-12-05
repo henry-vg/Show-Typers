@@ -6,16 +6,16 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from show_typers.config import SessionConfig
-from show_typers.limits import LimitMode
-from show_typers.stats import SessionStats
+from show_typers.round_result import RoundResult
 
-MAX_PLAYERS = 4
+MAX_PLAYERS = 6
 PLAYER_COLOR_COUNT = 6
 MAX_NAME_LENGTH = 12
 DEFAULT_PLAYER_NAME = "player"
 COUNTDOWN_SECONDS = 3
 MIN_CODE = 1000
 MAX_CODE = 9999
+CODE_DIGITS = len(str(MAX_CODE))
 SEED_BITS = 32
 
 Clock = Callable[[], float]
@@ -48,7 +48,7 @@ class RaceInProgressError(RaceError):
 
 class NotHostError(RaceError):
     def __init__(self) -> None:
-        super().__init__("Only the host can start the race")
+        super().__init__("Only the host can manage the room")
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,12 @@ class PlayerSnapshot:
     is_host: bool
     is_racing: bool
     progress: Progress
-    result: SessionStats | None
+    result: RoundResult | None
+
+    @property
+    def wpm(self) -> float:
+        """WPM final, se já terminou; senão, o parcial."""
+        return self.result.stats.wpm if self.result else self.progress.wpm
 
 
 @dataclass(frozen=True)
@@ -96,7 +101,7 @@ class _Player:
     color: int
     is_racing: bool = False
     progress: Progress = field(default_factory=Progress)
-    result: SessionStats | None = None
+    result: RoundResult | None = None
 
 
 class Room:
@@ -154,12 +159,15 @@ class Room:
                     player.color = color
                     return
 
+    def configure(self, player_id: int, config: SessionConfig) -> None:
+        """Troca a configuração das próximas corridas; só o anfitrião, entre corridas."""
+        with self._lock:
+            self._ensure_host_while_waiting(player_id)
+            self._config = config
+
     def start(self, player_id: int) -> None:
         with self._lock:
-            if self._players[0].id != player_id:
-                raise NotHostError
-            if self._state() is not RoomState.WAITING:
-                raise RaceInProgressError
+            self._ensure_host_while_waiting(player_id)
             self._seed = self._rng.getrandbits(SEED_BITS)
             self._starts_at = self._clock() + COUNTDOWN_SECONDS
             for player in self._players:
@@ -171,7 +179,7 @@ class Room:
         with self._lock:
             self._find(player_id).progress = progress
 
-    def finish(self, player_id: int, result: SessionStats) -> None:
+    def finish(self, player_id: int, result: RoundResult) -> None:
         with self._lock:
             self._find(player_id).result = result
             self._end_race_if_everyone_finished()
@@ -214,6 +222,12 @@ class Room:
         racers = [player for player in self._players if player.is_racing]
         if all(player.result is not None for player in racers):
             self._starts_at = None
+
+    def _ensure_host_while_waiting(self, player_id: int) -> None:
+        if self._players[0].id != player_id:
+            raise NotHostError
+        if self._state() is not RoomState.WAITING:
+            raise RaceInProgressError
 
     def _find(self, player_id: int) -> _Player:
         return next(player for player in self._players if player.id == player_id)
@@ -274,15 +288,12 @@ def clean_name(name: str) -> str:
     return visible[:MAX_NAME_LENGTH].strip() or DEFAULT_PLAYER_NAME
 
 
-def ranking(racers: Sequence[PlayerSnapshot], mode: LimitMode) -> list[PlayerSnapshot]:
-    """Classificação da corrida: primeiro quem terminou (por WPM no modo tempo, por tempo
-    gasto no modo palavras), depois quem ainda corre, por progresso."""
+def ranking(racers: Sequence[PlayerSnapshot]) -> list[PlayerSnapshot]:
+    """Classificação da corrida: primeiro quem terminou, por WPM, depois quem ainda corre,
+    por progresso."""
     finished = [player for player in racers if player.result is not None]
     running = [player for player in racers if player.result is None]
-    if mode is LimitMode.WORDS:
-        finished.sort(key=lambda player: player.result.elapsed_seconds)
-    else:
-        finished.sort(key=lambda player: player.result.wpm, reverse=True)
+    finished.sort(key=lambda player: player.result.stats.wpm, reverse=True)
     running.sort(
         key=lambda player: (player.progress.current_index, player.progress.input_length),
         reverse=True,

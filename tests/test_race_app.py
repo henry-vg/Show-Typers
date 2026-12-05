@@ -1,18 +1,26 @@
-import curses
-
 import pytest
 
 from show_typers import race_app
 from show_typers.catalog import Catalog
 from show_typers.config import SessionConfig, TextOptions
+from show_typers.consistency import Consistency
 from show_typers.dictionaries import Dictionary
-from show_typers.limits import TimeLimit
+from show_typers.limits import LimitMode, TimeLimit, WordLimit
 from show_typers.race import COUNTDOWN_SECONDS, Progress, RoomNotFoundError, RoomRegistry
-from show_typers.race_app import Seat, play_race, play_solo, run_player
+from show_typers.race_app import (
+    CREATE_COMMAND,
+    Seat,
+    UnknownCommandError,
+    join_command,
+    play_race,
+    run_player,
+)
+from show_typers.round_result import RoundResult
 from show_typers.stats import CharacterCounts, SessionStats
 from show_typers.ui.ansi_terminal import TerminalClosed
 from show_typers.ui.race_results_screen import RaceResultsAction
 from show_typers.ui.room_screen import RoomExit
+from show_typers.ui.setup_menu import DEFAULT_DURATION_SECONDS
 from show_typers.ui.typing_screen import TypingOutcome
 
 WORDS = Dictionary("English", tuple(f"word{index}" for index in range(100)))
@@ -20,10 +28,13 @@ CONFIG = SessionConfig(word_source=WORDS, limit=TimeLimit(15), text_options=Text
 CATALOG = Catalog((WORDS,), 0)
 ENTER = "\n"
 ESCAPE = "\x1b"
+ADDRESS = "192.168.0.5:2222"
 
 
-def stats(wpm):
-    return SessionStats(wpm, wpm, 97.0, CharacterCounts(), 15.0)
+def result(wpm):
+    return RoundResult(
+        SessionStats(wpm, wpm, 97.0, CharacterCounts(), 15.0), Consistency(80.0, 70.0)
+    )
 
 
 @pytest.fixture
@@ -44,7 +55,7 @@ def start_race(seats, clock):
     clock.now += COUNTDOWN_SECONDS
 
 
-def test_seat_view_lets_only_host_start_while_waiting(seats):
+def test_seat_view_lets_only_host_manage_while_waiting(seats):
     host, guest = seats
 
     view = host.view()
@@ -55,8 +66,8 @@ def test_seat_view_lets_only_host_start_while_waiting(seats):
         ("ana", True, True),
         ("bruno", False, False),
     ]
-    assert view.can_start
-    assert not guest.view().can_start
+    assert view.can_manage
+    assert not guest.view().can_manage
 
 
 def test_seat_view_counts_down_then_starts_race(seats, clock):
@@ -64,7 +75,7 @@ def test_seat_view_counts_down_then_starts_race(seats, clock):
     host.start()
 
     assert guest.view().seconds_to_start == COUNTDOWN_SECONDS
-    assert not host.view().can_start
+    assert not host.view().can_manage
     clock.now += COUNTDOWN_SECONDS
     assert guest.view().race_started
     assert guest.view().race_in_progress
@@ -74,7 +85,7 @@ def test_seat_view_does_not_restart_race_for_player_who_finished(seats, clock):
     host, _ = seats
     start_race(seats, clock)
 
-    host.finish(stats(60))
+    host.finish(result(60))
 
     view = host.view()
     assert view.race_in_progress
@@ -116,7 +127,7 @@ def test_seat_opponents_use_final_wpm_once_finished(seats, clock):
     start_race(seats, clock)
     host.room.report_progress(host.player_id, Progress(3, 1, 40.0))
 
-    host.finish(stats(55))
+    host.finish(result(55))
 
     [opponent] = guest.opponents()
     assert (opponent.wpm, opponent.finished) == (55, True)
@@ -127,11 +138,11 @@ def test_seat_standings_rank_finished_before_running(seats, clock):
     start_race(seats, clock)
     host.room.report_progress(host.player_id, Progress(3, 1, 40.0))
 
-    guest.finish(stats(70))
+    guest.finish(result(70))
 
     standings = host.standings()
-    assert [(s.name, s.wpm, s.accuracy) for s in standings] == [
-        ("bruno", 70, 97.0),
+    assert [(s.name, s.wpm, s.result) for s in standings] == [
+        ("bruno", 70, result(70)),
         ("ana", 40.0, None),
     ]
 
@@ -166,7 +177,9 @@ def test_play_race_gives_every_player_the_same_words(seats, clock, make_terminal
     assert first == second
 
 
-def test_play_race_records_result_in_room(seats, clock, make_terminal, typed_races):
+def test_play_race_records_result_with_consistency_in_room(
+    seats, clock, make_terminal, typed_races
+):
     host, guest = seats
     start_race(seats, clock)
 
@@ -174,6 +187,9 @@ def test_play_race_records_result_in_room(seats, clock, make_terminal, typed_rac
 
     [opponent] = guest.opponents()
     assert opponent.finished
+    [standing, _] = guest.standings()
+    assert standing.result.stats.characters.correct > 0
+    assert isinstance(standing.result.consistency, Consistency)
 
 
 def test_play_race_leaves_room_when_typing_is_aborted(seats, clock, make_terminal, monkeypatch):
@@ -194,72 +210,115 @@ def test_play_race_returns_whether_player_stays_in_room(
     assert not play_race(make_terminal(), seats[0])
 
 
-def test_play_solo_runs_single_player_app_with_catalog(make_terminal, monkeypatch):
-    calls = []
-    monkeypatch.setattr(race_app, "run_app", lambda *args: calls.append(args))
-
-    play_solo(make_terminal(), CATALOG)
-
-    [(_, word_sources, keystroke_log, default_index)] = calls
-    assert (word_sources, default_index) == (CATALOG.word_sources, 0)
-    assert keystroke_log.path.name.endswith(".jsonl")
-
-
-def test_run_player_quits_from_lobby(make_terminal, registry):
-    run_player(make_terminal(ESCAPE, ENTER), "ana", registry, CATALOG)
-
-
-def test_run_player_shows_notice_for_unknown_room(make_terminal, registry, monkeypatch):
-    notices = []
-    choose_lobby_action = race_app.choose_lobby_action
-    monkeypatch.setattr(
-        race_app,
-        "choose_lobby_action",
-        lambda terminal, greeting, notice: (
-            notices.append(notice) or choose_lobby_action(terminal, greeting, notice)
-        ),
-    )
-    terminal = make_terminal(curses.KEY_DOWN, ENTER, *"1234", ENTER, ESCAPE, ENTER)
-
-    run_player(terminal, "ana", registry, CATALOG)
-
-    assert notices == [None, str(RoomNotFoundError(1234))]
+def play(terminal, registry, command=CREATE_COMMAND, name="ana"):
+    run_player(terminal, name, command, registry=registry, catalog=CATALOG, address=ADDRESS)
 
 
 @pytest.fixture
-def created_room(monkeypatch):
-    """Cria a sala sem passar pela configuração e registra o lugar recebido pela sala."""
-    seats = []
-    monkeypatch.setattr(race_app, "choose_config", lambda *_: CONFIG)
+def room_visits(monkeypatch):
+    """Substitui a sala de espera: cada visita sai com o próximo resultado dado (ou levanta
+    a exceção dada) e registra o lugar e a configuração da sala naquele momento."""
+    visits = []
 
-    def room_screen(exit_with):
-        def run(terminal, seat):
-            seats.append(seat)
+    def script(*exits):
+        exits = list(exits)
+
+        def run(terminal, seat, address):
+            assert address == ADDRESS
+            visits.append((seat, seat.room.snapshot().config))
+            exit_with = exits.pop(0)
             if isinstance(exit_with, Exception):
                 raise exit_with
             return exit_with
 
         monkeypatch.setattr(race_app, "run_room_screen", run)
-        return seats
+        return visits
 
-    return room_screen
+    return script
 
 
-def test_run_player_closes_room_when_last_player_leaves(make_terminal, registry, created_room):
-    seats = created_room(RoomExit.LEAVE)
+def test_run_player_creates_room_with_default_config(make_terminal, registry, room_visits):
+    visits = room_visits(RoomExit.LEAVE)
 
-    run_player(make_terminal(ENTER, ESCAPE, ENTER), "ana", registry, CATALOG)
+    play(make_terminal(), registry)
 
-    [seat] = seats
+    [(seat, config)] = visits
+    assert config == SessionConfig(WORDS, TimeLimit(DEFAULT_DURATION_SECONDS), TextOptions())
     with pytest.raises(RoomNotFoundError):
         registry.join(seat.room.code, "bruno")
 
 
-def test_run_player_leaves_room_when_connection_drops(make_terminal, registry, created_room):
-    seats = created_room(TerminalClosed())
+def test_run_player_leaves_room_when_connection_drops(make_terminal, registry, room_visits):
+    visits = room_visits(TerminalClosed())
 
     with pytest.raises(TerminalClosed):
-        run_player(make_terminal(ENTER), "ana", registry, CATALOG)
+        play(make_terminal(), registry)
 
-    [seat] = seats
+    [(seat, _)] = visits
     assert seat.room.is_empty()
+
+
+NEW_CONFIG = SessionConfig(WORDS, WordLimit(10), TextOptions(punctuation=True))
+
+
+@pytest.fixture
+def chosen_configs(monkeypatch):
+    """Substitui a configuração: registra com que opções, modo e fonte ela abre e retorna
+    as configurações dadas, uma por vez."""
+    calls = []
+
+    def script(*configs):
+        configs = list(configs)
+
+        def choose(terminal, word_sources, options, mode, source_index):
+            calls.append((options, mode, source_index))
+            return configs.pop(0)
+
+        monkeypatch.setattr(race_app, "choose_config", choose)
+        return calls
+
+    return script
+
+
+def test_host_configures_room_from_inside_it(make_terminal, registry, room_visits, chosen_configs):
+    visits = room_visits(RoomExit.CONFIGURE, RoomExit.CONFIGURE, RoomExit.LEAVE)
+    calls = chosen_configs(NEW_CONFIG, None)
+
+    play(make_terminal(), registry)
+
+    assert [config for _, config in visits][1:] == [NEW_CONFIG, NEW_CONFIG]
+    assert calls == [
+        (TextOptions(), LimitMode.TIME, 0),
+        (NEW_CONFIG.text_options, LimitMode.WORDS, 0),
+    ]
+
+
+def test_seat_configure_ignores_guest(seats):
+    _, guest = seats
+
+    guest.configure(NEW_CONFIG)
+
+    assert guest.room.snapshot().config == CONFIG
+
+
+def test_run_player_join_command_enters_room_by_code(make_terminal, registry, room_visits):
+    visits = room_visits(RoomExit.LEAVE)
+    room, _ = registry.create("ana", CONFIG)
+
+    play(make_terminal(), registry, join_command(room.code), name="bruno")
+
+    [(seat, _)] = visits
+    assert seat.room is room
+    assert [player.name for player in room.snapshot().players] == ["ana"]
+
+
+@pytest.mark.parametrize(
+    ("command", "error"),
+    [(join_command(1234), RoomNotFoundError(1234)), ("dance", UnknownCommandError("dance"))],
+)
+def test_run_player_shows_notice_for_failed_command(make_terminal, registry, command, error):
+    terminal = make_terminal("x")
+
+    play(terminal, registry, command)
+
+    assert (str(error), terminal.palette.incorrect) in [(t, a) for *_, t, a in terminal.writes]

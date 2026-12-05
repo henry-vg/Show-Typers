@@ -1,8 +1,13 @@
 import curses
 
+import pytest
+
 from show_typers.ui.menu import (
     APP_TITLE_LINES,
     HORIZONTAL_GAP,
+    NOTICE_HINT,
+    OPTIONS_HINT,
+    QUIT_HINT,
     QUIT_QUESTION,
     SELECTED_MARKER,
     Selection,
@@ -12,9 +17,12 @@ from show_typers.ui.menu import (
     draw_horizontal_options,
     draw_quit_hint,
     draw_vertical_options,
+    is_printable,
     option_width,
+    player_label,
     prompt_positive_int,
     select_option,
+    show_notice,
 )
 
 
@@ -56,6 +64,47 @@ def test_select_option_draws_title_and_options(make_terminal):
     assert "pick one" in terminal.text
     assert "> alpha" in terminal.text
     assert "  beta" in terminal.text
+
+
+def test_select_option_draws_options_hint_in_muted(make_terminal):
+    terminal = make_terminal("\n")
+
+    select_option(terminal, "pick", ["a"])
+
+    styled = [(text, attr) for _, _, text, attr in terminal.writes]
+    assert (OPTIONS_HINT, terminal.palette.muted) in styled
+
+
+def test_select_option_with_escape_quits_returns_none_after_confirmation(make_terminal):
+    terminal = make_terminal("\x1b", "\n")
+
+    assert select_option(terminal, "pick", ["a"], escape_quits=True) is None
+
+
+def test_select_option_with_escape_quits_stays_when_quit_is_cancelled(make_terminal):
+    terminal = make_terminal(curses.KEY_DOWN, "\x1b", "x", "\n")
+
+    assert select_option(terminal, "pick", ["a", "b"], escape_quits=True) == 1
+
+
+def test_select_option_with_escape_quits_draws_quit_hint_in_danger(make_terminal):
+    terminal = make_terminal("\n")
+
+    select_option(terminal, "pick", ["a"], escape_quits=True)
+
+    styled = [(text, attr) for _, _, text, attr in terminal.writes]
+    assert (QUIT_HINT, terminal.palette.danger) in styled
+
+
+def test_show_notice_waits_for_a_key(make_terminal):
+    terminal = make_terminal("x")
+
+    show_notice(terminal, "room 1234 not found")
+
+    palette = terminal.palette
+    styled = [(text, attr) for _, _, text, attr in terminal.writes]
+    assert ("room 1234 not found", palette.incorrect) in styled
+    assert (NOTICE_HINT, palette.muted) in styled
 
 
 def test_prompt_positive_int_returns_typed_number(make_terminal):
@@ -169,19 +218,6 @@ def test_select_option_draws_title_as_muted_heading(make_terminal):
     )
 
 
-def test_draw_vertical_options_marks_dangerous_options(make_terminal):
-    terminal = make_terminal()
-
-    draw_vertical_options(terminal, 0, 0, ["a", "quit", "exit"], selected=1, dangerous={1, 2})
-
-    palette = terminal.palette
-    assert [attr for *_, attr in terminal.writes] == [
-        palette.text,
-        palette.danger_selected,
-        palette.danger,
-    ]
-
-
 def test_draw_horizontal_options_marks_dangerous_options(make_terminal):
     terminal = make_terminal()
 
@@ -218,3 +254,15 @@ def test_draw_quit_hint_ends_with_quit_in_danger_color(make_terminal):
     assert (y1, y2) == (5, 5)
     assert x2 == x1 + len(text1)
     assert x1 == (terminal.size[1] - len(text1) - len(text2)) // 2
+
+
+def test_player_label_pads_name_on_both_sides():
+    assert player_label("ana") == " ana "
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [("a", True), ("ç", True), ("\t", False), (None, False), (curses.KEY_UP, False)],
+)
+def test_is_printable_accepts_only_visible_characters(key, expected):
+    assert is_printable(key) is expected

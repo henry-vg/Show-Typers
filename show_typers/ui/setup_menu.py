@@ -10,7 +10,6 @@ from show_typers.ui.menu import (
     APP_TITLE_LINES,
     Selection,
     draw_app_title,
-    draw_quit_hint,
     draw_vertical_options,
     option_width,
     prompt_positive_int,
@@ -31,9 +30,9 @@ DURATION_TITLE = "DURATION"
 WORDS_TITLE = "WORDS"
 CUSTOM_DURATION_PROMPT = "duration in seconds"
 CUSTOM_WORDS_PROMPT = "number of words"
-MODE_HINT = "↑/↓ select · enter select mode"
-TOGGLE_HINT = "↑/↓ select · enter toggle"
-ENTRY_HINT = "↑/↓ select · enter continue"
+MODE_HINT = "↑/↓ select · enter select mode · esc back"
+TOGGLE_HINT = "↑/↓ select · enter toggle · esc back"
+ENTRY_HINT = "↑/↓ select · enter continue · esc back"
 GROUP_MARKER = " →"
 SCROLL_UP_MARKER = "↑"
 SCROLL_DOWN_MARKER = "↓"
@@ -237,7 +236,7 @@ def _draw_home(
         terminal.write(entries_top + visible, marker_x, SCROLL_DOWN_MARKER, palette.muted)
 
     hint = _home_hint(selected_mode, selected_toggle)
-    draw_quit_hint(terminal, entries_top + 2 + visible, hint)
+    terminal.write_centered(entries_top + 2 + visible, hint, palette.muted)
     terminal.refresh()
 
 
